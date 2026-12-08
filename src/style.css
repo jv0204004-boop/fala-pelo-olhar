@@ -157,3 +157,4 @@ body.duo #status{font-size:12px}
   #status{font-size:12px;line-height:1.25}
   #eye{width:40px;height:30px}
 }
+.corner.ready .fill{background:rgba(255,200,61,.6)} .corner.focus.ready{outline-width:clamp(10px,2.2vmin,18px)}

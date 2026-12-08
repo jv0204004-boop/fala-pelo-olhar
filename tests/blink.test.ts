@@ -53,3 +53,15 @@ describe('undo (duas piscadas)', () => {
     expect(r.effects).toEqual([{ type: 'alarmStop' }]);
   });
 });
+
+describe('BlinkGesture com piscada normal', () => {
+  it('piscada normal e curta escolhe', () => {
+    expect(run(new BlinkGesture(0, 2000, 650), [[100, 150]], 2000).map((e) => e.e)).toEqual(['single']);
+  });
+  it('duas piscadas normais seguidas corrigem', () => {
+    expect(run(new BlinkGesture(0, 2000, 650), [[100, 150], [500, 150]], 2000).map((e) => e.e)).toEqual(['double']);
+  });
+  it('descanso de olhos fechados continua sem contar', () => {
+    expect(run(new BlinkGesture(0, 2000, 650), [[100, 4000]], 6000)).toEqual([]);
+  });
+});

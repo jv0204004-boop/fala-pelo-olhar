@@ -16,6 +16,8 @@ export interface Settings {
   inputMode: InputMode;
   layout: Layout;
   confirm: Confirm;
+  /** false: piscada normal basta; true: precisa fechar os olhos uns 0,4 s. */
+  blinkFirm: boolean;
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   inputMode: 'gaze',
   layout: 'quad',
   confirm: 'blink',
+  blinkFirm: false,
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -77,6 +80,7 @@ export function normalize(raw: unknown): Settings {
     inputMode: r.inputMode === 'scan' || r.inputMode === 'mouse' ? r.inputMode : 'gaze',
     layout: r.layout === 'duo' ? 'duo' : 'quad',
     confirm: r.confirm === 'dwell' ? 'dwell' : 'blink',
+    blinkFirm: r.blinkFirm === true,
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     ...models(r),

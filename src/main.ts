@@ -90,7 +90,7 @@ import type { Camera, Frame } from './camera';
   function status(msg: string): void {
     // Sem aviso, no modo piscada, lembra como escolher.
     if (!msg && settings.inputMode === 'gaze' && settings.confirm === 'blink' && !test && settings.gazeModel) {
-      msg = 'Pisque firme 1 vez: escolher · 2 vezes: apagar ou voltar';
+      msg = 'Olhe até a opção encher e pisque · 2 piscadas: apagar ou voltar';
     }
     $('status').textContent = msg;
   }
@@ -103,6 +103,7 @@ import type { Camera, Frame } from './camera';
     void el.offsetWidth;
     el.classList.add('picked');
     dwell.consume();
+    armSince = performance.now();
     confirmSound(true);
     if (test) return testChoose(i);
     if (isDuo()) {
@@ -189,16 +190,25 @@ import type { Camera, Frame } from './camera';
   let camera: Camera | null = null;
   const smoother = new GazeSmoother();
   const blink = new BlinkDetector(settings.blinkMs);
+  // Piscada normal (leve) por padrão; "firme" exige uns 0,4 s de olhos fechados.
   const gesture = new BlinkGesture();
+  const applyBlinkFirm = () => { gesture.minMs = settings.blinkFirm ? 400 : 0; gesture.gapMs = settings.blinkFirm ? 900 : 650; };
+  applyBlinkFirm();
   // Últimos focos com horário: na piscada vale o que estava aceso um pouco antes de fechar
   // (ao fechar, a íris desce e o olhar parece ir para baixo).
-  const focusLog: { t: number; f: number | null }[] = [];
+  // armed: o olhar ficou parado na opção o tempo todo (ela encheu). Só então a piscada vale,
+  // assim piscadas espontâneas enquanto a pessoa lê ou descansa no centro não escolhem nada.
+  const focusLog: { t: number; f: number | null; armed: boolean }[] = [];
   let heldFocus: number | null = null;
+  let undoOk = false;
+  let armTarget: number | null = null;
+  let armSince = 0;
+  const armMs = () => Math.round(settings.dwellMs * 0.5);
   const blinkMode = () => settings.inputMode === 'gaze' && settings.confirm === 'blink' && !test;
-  function focusBefore(t: number): number | null {
-    let f: number | null = null;
-    for (const e of focusLog) { if (e.t <= t) f = e.f; else break; }
-    return f;
+  function focusBefore(t: number): { f: number | null; armed: boolean } {
+    let r: { f: number | null; armed: boolean } = { f: null, armed: false };
+    for (const e of focusLog) { if (e.t <= t) r = e; else break; }
+    return r;
   }
   function undoStep(): void {
     if (!started) return;
@@ -258,10 +268,15 @@ import type { Camera, Frame } from './camera';
       const g = gesture.update(f.blink, f.now);
       eye.style.setProperty('--b', String(g.progress));
       // Guarda o foco de ~250 ms antes de os olhos começarem a fechar.
-      if (g.started) heldFocus = focusBefore(gesture.closedAt - 250);
+      // Vale o que estava aceso um instante antes de fechar (ao fechar, a íris desce).
+      if (g.started && !gesture.pending) {
+        const e = focusBefore(gesture.closedAt - 150);
+        heldFocus = e.armed ? e.f : null;
+        undoOk = e.f !== null;
+      }
       if (g.event === 'single' && heldFocus !== null) { const k = heldFocus; heldFocus = null; choose(k); }
-      else if (g.event === 'double') { heldFocus = null; undoStep(); }
-      else if (g.event === 'single') heldFocus = null;
+      else if (g.event === 'double' && undoOk) { heldFocus = null; undoStep(); }
+      else if (g.event) heldFocus = null;
     }
     // A piscada longa só escolhe na varredura. No modo olhar, fechar os olhos
     // para descansar nunca pode acionar um botão.
@@ -335,10 +350,14 @@ import type { Camera, Frame } from './camera';
       const target = settings.inputMode === 'gaze' ? gazeTarget : hover;
       if (blinkMode()) {
         // Modo piscada: o olhar só acende. Com os olhos fechados, fica aceso o que estava antes.
-        focusLog.push({ t: now, f: target });
-        while (focusLog.length && now - focusLog[0].t > 1500) focusLog.shift();
-        const shown = gesture.closed || gesture.pending ? heldFocus : target;
-        setFocus(shown, 0);
+        if (target !== armTarget) { armTarget = target; armSince = now; }
+        const p = target === null ? 0 : Math.min(1, (now - armSince) / armMs());
+        focusLog.push({ t: now, f: target, armed: p >= 1 });
+        while (focusLog.length && now - focusLog[0].t > 3000) focusLog.shift();
+        // Enchendo = olhar firmando; cheio = pronta para a piscada.
+        if (gesture.closed || gesture.pending) setFocus(heldFocus, heldFocus === null ? 0 : 1);
+        else setFocus(target, p);
+        corners.forEach((el) => el.classList.toggle('ready', p >= 1 && el.classList.contains('focus')));
         $('center').classList.remove('wait');
       } else {
         const u = dwell.update(target, now);
@@ -619,7 +638,7 @@ import type { Camera, Frame } from './camera';
     duo.reset(duoItems(settings.phrases));
     applyMode();
     render();
-    gesture.reset(); heldFocus = null;
+    gesture.reset(); heldFocus = null; applyBlinkFirm();
     if (!$('status').textContent) status('');
     // Trocou para um perfil (com ou sem óculos) ainda sem calibração: calibra agora.
     if (started && settings.inputMode === 'gaze' && !settings.gazeModel && !calibrating) void calibrate();
@@ -635,6 +654,7 @@ import type { Camera, Frame } from './camera';
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
     document.querySelectorAll<HTMLInputElement>('input[name=confirm]').forEach((r) => { r.checked = r.value === settings.confirm; });
+    document.querySelectorAll<HTMLInputElement>('input[name=blinkFirm]').forEach((r) => { r.checked = (r.value === 'firme') === settings.blinkFirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
     $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
@@ -677,6 +697,7 @@ import type { Camera, Frame } from './camera';
       blinkSelect: $<HTMLInputElement>('blinkSelect').checked,
       layout: (f.querySelector('input[name=layout]:checked') as HTMLInputElement | null)?.value,
       confirm: (f.querySelector('input[name=confirm]:checked') as HTMLInputElement | null)?.value,
+      blinkFirm: (f.querySelector('input[name=blinkFirm]:checked') as HTMLInputElement | null)?.value === 'firme',
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
       scanMs: Number($<HTMLInputElement>('scanMs').value),

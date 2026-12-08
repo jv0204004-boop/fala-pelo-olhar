@@ -64,7 +64,12 @@
         <label><input type="radio" name="confirm" value="blink"><span>Olhar e piscar</span></label>
         <label><input type="radio" name="confirm" value="dwell"><span>Só olhar</span></label>
       </fieldset>
-      <p class="small">Olhar e piscar: o olhar acende a opção, uma piscada firme (meio segundo) escolhe e duas piscadas firmes apagam a última letra ou voltam. Piscadas normais e olhos fechados para descansar não contam. Só olhar: a opção enche e é escolhida sozinha.</p>
+      <p class="small">Olhar e piscar: olhando, a opção acende e enche; cheia, uma piscada normal escolhe. Duas piscadas seguidas apagam a última letra ou voltam. Piscar lendo ou olhando o centro não escolhe nada. Só olhar: a opção enche e é escolhida sozinha.</p>
+      <fieldset class="speed two"><legend>Piscada</legend>
+        <label><input type="radio" name="blinkFirm" value="normal"><span>Normal</span></label>
+        <label><input type="radio" name="blinkFirm" value="firme"><span>Firme</span></label>
+      </fieldset>
+      <p class="small">Use Firme só se o app estiver escolhendo sem querer: aí é preciso fechar os olhos por meio segundo.</p>
       <fieldset class="speed two"><legend>Tela</legend>
         <label><input type="radio" name="layout" value="quad"><span>Quatro cantos</span></label>
         <label><input type="radio" name="layout" value="duo"><span>Esquerda e direita</span></label>
