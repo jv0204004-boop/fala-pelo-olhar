@@ -3,7 +3,7 @@ import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, b
 import { DwellTimer } from './dwell';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { ScanCycler } from './scan';
-import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, storeModel } from './settings';
+import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
@@ -13,7 +13,8 @@ import type { Camera, Frame } from './camera';
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const corners = [...document.querySelectorAll<HTMLButtonElement>('.corner')];
   const { store, persistent } = openStore();
-  let settings: Settings = loadSettings(store);
+  const isLandscape = () => innerWidth > innerHeight;
+  let settings: Settings = setProfile(loadSettings(store), loadSettings(store).glasses, isLandscape());
   let state: AppState = initialState();
   let buttons: Button[] = [];
   let started = false;
@@ -278,7 +279,8 @@ import type { Camera, Frame } from './camera';
     $('camBtn').textContent = camera?.running ? 'Desligar câmera' : 'Ligar câmera';
     const base = !window.isSecureContext
       ? 'A câmera só funciona quando o app é aberto por um endereço https.'
-      : (settings.gazeModel ? 'Olhar calibrado' : 'Olhar ainda não calibrado') + (settings.glasses ? ' (com óculos).' : ' (sem óculos).');
+      : (settings.gazeModel ? 'Olhar calibrado' : 'Olhar ainda não calibrado')
+        + ` (${settings.glasses ? 'com' : 'sem'} óculos, celular ${settings.landscape ? 'deitado' : 'em pé'}).`;
     const diag = camera?.running
       ? ` Câmera: ${camera.fps} quadros/s, ${camera.delegate === 'GPU' ? 'placa de vídeo' : 'processador'}${camera.errors ? `, ${camera.errors} erros (${camera.lastError.slice(0, 80)})` : ''}.`
       : '';
@@ -682,7 +684,7 @@ import type { Camera, Frame } from './camera';
   $('calBtn').addEventListener('click', () => { readForm(); void calibrate(); });
   $('testBtn').addEventListener('click', () => { readForm(); void startTest(); });
   $('resetBtn').addEventListener('click', () => {
-    settings = normalize({ ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels });
+    settings = normalize({ ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels, landscape: settings.landscape });
     fillForm();
   });
 
@@ -710,14 +712,17 @@ import type { Camera, Frame } from './camera';
     }
   });
 
-  // Girar o celular muda a imagem da câmera: a calibração deixa de valer.
-  let lastPortrait = innerHeight >= innerWidth;
+  // Em pé e deitado têm calibrações separadas: ao girar, troca sozinho para a certa.
   window.addEventListener('resize', () => {
-    const portrait = innerHeight >= innerWidth;
-    if (portrait !== lastPortrait) {
-      lastPortrait = portrait;
-      if (settings.inputMode === 'gaze' && settings.gazeModel) status('A tela girou. Volte à posição anterior ou calibre de novo.');
-    }
+    const land = isLandscape();
+    if (land === (settings.landscape === true)) return;
+    settings = setProfile(settings, settings.glasses, land);
+    smoother.reset();
+    dwell.reset();
+    render();
+    if (!started || settings.inputMode !== 'gaze' || calibrating) return;
+    if (settings.gazeModel) status(land ? 'Celular deitado: usando a calibração deitado.' : 'Celular em pé: usando a calibração em pé.');
+    else void calibrate();
   });
 
   render();

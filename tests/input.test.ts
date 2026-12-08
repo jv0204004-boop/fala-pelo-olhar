@@ -109,3 +109,20 @@ describe('perfis com e sem óculos', async () => {
     expect(s.gazeModel?.centroids[0][0]).toBe(7);
   });
 });
+
+describe('celular em pé e deitado', async () => {
+  const { setProfile, storeModel } = await import('../src/settings');
+  const fake = (n: number) => ({ centroids: [[n], [n], [n], [n], [n]], inv: [[1]], maxDist: 4 });
+  it('cada posição tem a sua calibração e a posição não é guardada', () => {
+    let s = storeModel(normalize({}), fake(1));
+    s = setProfile(s, false, true);
+    expect(s.gazeModel).toBeNull();
+    s = storeModel(s, fake(3));
+    expect(setProfile(s, false, false).gazeModel?.centroids[0][0]).toBe(1);
+    expect(setProfile(s, false, true).gazeModel?.centroids[0][0]).toBe(3);
+    const mem = new Map<string, string>();
+    const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    saveSettings(store, s);
+    expect(JSON.parse(mem.get('olhar.ajustes.v1')!).landscape).toBeUndefined();
+  });
+});

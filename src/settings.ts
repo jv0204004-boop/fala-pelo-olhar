@@ -20,7 +20,10 @@ export interface Settings {
   gazeModel: Model | null;
   /** A pessoa está de óculos? Cada caso tem a sua calibração. */
   glasses: boolean;
-  gazeModels: { sem: Model | null; com: Model | null };
+  /** Calibrações por perfil: sem/com óculos, em pé (v) ou deitado (h). */
+  gazeModels: Record<string, Model | null>;
+  /** Celular deitado (paisagem) no momento. Não é guardado. */
+  landscape?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -34,7 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blinkSelect: true,
   gazeModel: null,
   glasses: false,
-  gazeModels: { sem: null, com: null },
+  gazeModels: {},
 };
 
 export const KEY = 'olhar.ajustes.v1';
@@ -108,7 +111,9 @@ export function loadSettings(store: Store): Settings {
 
 export function saveSettings(store: Store, s: Settings): void {
   try {
-    store.setItem(KEY, JSON.stringify(s));
+    const { landscape: _l, ...keep } = s;
+    void _l;
+    store.setItem(KEY, JSON.stringify(keep));
   } catch {
     /* sem espaço ou bloqueado: segue só em memória */
   }
@@ -128,24 +133,32 @@ function validModel(m: unknown): Model | null {
   return { centroids: o.centroids, inv: o.inv, maxDist, head };
 }
 
-/** Calibrações com e sem óculos. A calibração antiga (de antes dos perfis) vira a do perfil atual. */
-function models(r: Partial<Record<keyof Settings, unknown>>): Pick<Settings, 'gazeModel' | 'glasses' | 'gazeModels'> {
-  const glasses = r.glasses === true;
-  const raw = (r.gazeModels && typeof r.gazeModels === 'object' ? r.gazeModels : {}) as Record<string, unknown>;
-  const gazeModels = { sem: validModel(raw.sem), com: validModel(raw.com) };
-  const legacy = validModel(r.gazeModel);
-  const key = glasses ? 'com' : 'sem';
-  if (legacy && !gazeModels[key] && !r.gazeModels) gazeModels[key] = legacy;
-  return { glasses, gazeModels, gazeModel: gazeModels[key] };
+export function profileKey(glasses: boolean, landscape: boolean): string {
+  return (glasses ? 'com' : 'sem') + (landscape ? '-h' : '');
 }
 
-/** Troca entre com e sem óculos, já apontando para a calibração certa. */
-export function setGlasses(s: Settings, glasses: boolean): Settings {
-  return { ...s, glasses, gazeModel: s.gazeModels[glasses ? 'com' : 'sem'] };
+/** Calibrações por perfil. A calibração antiga (de antes dos perfis) vira a do perfil atual. */
+function models(r: Partial<Record<keyof Settings, unknown>>): Pick<Settings, 'gazeModel' | 'glasses' | 'gazeModels' | 'landscape'> {
+  const glasses = r.glasses === true;
+  const landscape = r.landscape === true;
+  const raw = (r.gazeModels && typeof r.gazeModels === 'object' ? r.gazeModels : {}) as Record<string, unknown>;
+  const gazeModels: Record<string, Model | null> = {};
+  for (const k of ['sem', 'com', 'sem-h', 'com-h']) gazeModels[k] = validModel(raw[k]);
+  const legacy = validModel(r.gazeModel);
+  const key = profileKey(glasses, landscape);
+  if (legacy && !r.gazeModels) gazeModels[profileKey(glasses, false)] = legacy;
+  return { glasses, landscape, gazeModels, gazeModel: gazeModels[key] };
 }
+
+/** Troca com/sem óculos ou em pé/deitado, já apontando para a calibração certa. */
+export function setProfile(s: Settings, glasses: boolean, landscape = s.landscape === true): Settings {
+  return { ...s, glasses, landscape, gazeModel: s.gazeModels[profileKey(glasses, landscape)] ?? null };
+}
+
+export const setGlasses = (s: Settings, glasses: boolean): Settings => setProfile(s, glasses);
 
 /** Guarda a calibração nova no perfil atual. */
 export function storeModel(s: Settings, model: Model): Settings {
-  const gazeModels = { ...s.gazeModels, [s.glasses ? 'com' : 'sem']: model };
+  const gazeModels = { ...s.gazeModels, [profileKey(s.glasses, s.landscape === true)]: model };
   return { ...s, gazeModels, gazeModel: model };
 }

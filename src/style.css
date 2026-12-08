@@ -135,3 +135,15 @@ body.duo #status{font-size:12px}
 .corner.duo-side .it{display:block;padding:.18em .35em;border-radius:.3em;background:rgba(255,255,255,.12)}
 .corner.duo-side[data-i="0"]{justify-content:flex-start;text-align:left}
 .corner.duo-side[data-i="1"]{justify-content:flex-end;text-align:right}
+/* Telas baixas (celular deitado): nada cortado. */
+.overlay{align-items:flex-start}
+.overlay>.card{margin:auto}
+@media (max-height:520px){
+  .brand .mark{width:72px;margin-bottom:6px}
+  .brand h1{font-size:30px}
+  .brand .tag{margin:2px 0 10px;font-size:16px}
+  .brand .warn{margin:6px 0;font-size:14px}
+  .brand .primary{min-height:52px;font-size:20px}
+  #center{max-height:62%}
+  #eye{width:48px;height:36px;flex:none}
+}
