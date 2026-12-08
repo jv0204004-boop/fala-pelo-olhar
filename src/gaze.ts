@@ -265,3 +265,23 @@ export class BlinkDetector {
     return { closed: true, progress: this.fired ? 0 : progress, long: false };
   }
 }
+
+/** Fração das amostras de um ponto que o modelo reconhece como a classe certa. */
+export function pointAccuracy(m: Model, samples: number[][], k: number): number {
+  if (!samples.length) return 0;
+  return samples.filter((v) => classify(m, v) === k).length / samples.length;
+}
+
+/** Regra de aceite de um ponto da calibração. */
+export function acceptPoint(
+  samples: number[][],
+  k: number,
+  model: Model | null,
+  minSamples = 18,
+  minAccuracy = 0.6,
+): { ok: boolean; reason: 'poucas' | 'errado' | null; accuracy: number | null } {
+  if (samples.length < minSamples) return { ok: false, reason: 'poucas', accuracy: null };
+  if (!model) return { ok: true, reason: null, accuracy: null };
+  const accuracy = pointAccuracy(model, samples, k);
+  return accuracy >= minAccuracy ? { ok: true, reason: null, accuracy } : { ok: false, reason: 'errado', accuracy };
+}

@@ -4,8 +4,8 @@ import { DwellTimer } from './dwell';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
-import { startAlarm, stopAlarm, unlockAudio } from './alarm';
-import { BlinkDetector, CENTER, GazeSmoother, Head, N_CLASSES, classify, headWarning, train } from './gaze';
+import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
+import { BlinkDetector, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import { Camera, Frame } from './camera';
 
 {
@@ -224,59 +224,174 @@ import { Camera, Frame } from './camera';
     [CENTER, LABEL_POS], [0, MID_POS], [1, MID_POS], [3, MID_POS], [2, MID_POS],
     [CENTER, LABEL_POS], [2, LABEL_POS], [3, LABEL_POS], [1, LABEL_POS], [0, LABEL_POS],
   ];
+  const CORNER_NAMES = ['superior esquerdo', 'superior direito', 'inferior esquerdo', 'inferior direito', 'centro'];
+
+  /** Coleta as amostras de um ponto, mostrando o progresso no próprio ponto. */
+  async function capturePoint(k: number, pos: [number, number][], isCancelled: () => boolean, heads: Head[]): Promise<number[][]> {
+    const dot = $('dot');
+    const [x, y] = pos[k];
+    dot.style.left = `${x}%`; dot.style.top = `${y}%`;
+    dot.className = '';
+    dot.textContent = '';
+    dot.style.setProperty('--c', '0');
+    await wait(900);
+    dot.className = 'collect';
+    const got: number[][] = [];
+    const t0 = performance.now();
+    const NEED = 25;
+    await new Promise<void>((res) => {
+      const finish = () => { frameHook = null; clearInterval(guard); res(); };
+      const guard = window.setInterval(() => {
+        if (isCancelled() || performance.now() - t0 > 7000) finish();
+      }, 200);
+      frameHook = (f, v) => {
+        if (v) { got.push([...v]); if (f.head) heads.push(f.head); }
+        dot.style.setProperty('--c', String(Math.min(1, got.length / NEED)));
+        if (isCancelled() || got.length >= NEED || performance.now() - t0 > 7000) finish();
+      };
+    });
+    return got;
+  }
+
+  async function showMark(ok: boolean, text: string): Promise<void> {
+    const dot = $('dot');
+    dot.className = ok ? 'ok' : 'retry';
+    dot.textContent = ok ? '✓' : '!';
+    $('calMsg').textContent = text;
+    $('calMsg').className = 'low';
+    confirmSound(ok);
+    await wait(ok ? 450 : 1600);
+    $('calMsg').textContent = '';
+  }
+
   async function calibrate(): Promise<void> {
     if (!(await ensureCamera())) return;
     closeSettings();
     calibrating = true;
     const ov = $('calib'), dot = $('dot'), msg = $('calMsg');
     ov.classList.add('show');
-    const samples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
-    let cancelled = false;
-    $('calCancel').onclick = () => { cancelled = true; };
-    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Leva cerca de 35 segundos.';
+    const classSamples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
+    const steps: { k: number; pos: [number, number][]; samples: number[][] }[] = [];
     const heads: Head[] = [];
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+    $('calCancel').onclick = () => { cancelled = true; };
     msg.className = '';
+    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Cada ponto mostra um ✓ quando for captado.';
+    dot.className = ''; dot.textContent = '';
     dot.style.left = '50%'; dot.style.top = '50%';
     speak('Olhe para o ponto amarelo.', settings.voiceURI);
-    await wait(2500);
-    for (const [k, pos] of CAL_STEPS) {
-      if (cancelled) break;
-      const [x, y] = pos[k];
-      dot.style.left = `${x}%`; dot.style.top = `${y}%`;
-      dot.classList.remove('collect');
-      msg.textContent = '';
-      await wait(900);
-      dot.classList.add('collect');
-      let got = 0;
-      const t0 = performance.now();
-      await new Promise<void>((res) => {
-        const finish = () => { frameHook = null; clearInterval(guard); res(); };
-        // Garante o fim mesmo se a câmera parar de mandar quadros.
-        const guard = window.setInterval(() => {
-          if (cancelled || performance.now() - t0 > 6500) finish();
-        }, 200);
-        frameHook = (f, v) => {
-          if (v) { samples[k].push([...v]); got++; if (f.head) heads.push(f.head); }
-          if (cancelled || got >= 25 || performance.now() - t0 > 6000) finish();
-        };
-      });
+    await wait(3000);
+    msg.textContent = '';
+
+    let provisional: Model | null = null;
+    const runStep = async (k: number, pos: [number, number][]): Promise<number[][] | null> => {
+      for (let attempt = 1; attempt <= 3 && !cancelled; attempt++) {
+        const got = await capturePoint(k, pos, isCancelled, heads);
+        if (cancelled) return null;
+        const r = acceptPoint(got, k, provisional);
+        if (r.ok) {
+          await showMark(true, '');
+          return got;
+        }
+        if (attempt === 3) {
+          // Depois de três tentativas, segue com o que tiver, se der.
+          if (got.length >= 10) { await showMark(false, 'Ponto fraco. Seguindo, ele será conferido no fim.'); return got; }
+          await showMark(false, 'Não consegui captar este ponto.');
+          return null;
+        }
+        await showMark(false, r.reason === 'poucas'
+          ? 'Não vi o rosto direito. Olhe de novo para o ponto.'
+          : 'O olhar pareceu ir para outro lugar. Olhe de novo para o ponto.');
+      }
+      return null;
+    };
+
+    for (let i = 0; i < CAL_STEPS.length && !cancelled; i++) {
+      const [k, pos] = CAL_STEPS[i];
+      $('calStep').textContent = `Ponto ${i + 1} de ${CAL_STEPS.length}`;
+      const got = await runStep(k, pos);
+      if (got) { classSamples[k].push(...got); steps.push({ k, pos, samples: got }); }
+      // Depois da primeira volta, um modelo provisório confere os próximos pontos.
+      if (i >= 4) {
+        try { provisional = train(classSamples); } catch { provisional = null; }
+      }
     }
-    dot.classList.remove('collect');
+
+    // Verificação final: cada ponto é conferido com a calibração completa.
+    let model: Model | null = null;
+    const head = () => (heads.length ? { x: avgOf(heads, 'x'), y: avgOf(heads, 'y'), w: avgOf(heads, 'w') } : undefined);
+    if (!cancelled) {
+      try { model = train(classSamples, head()); } catch { model = null; }
+      if (model) {
+        const weak = steps.filter((s) => pointAccuracy(model!, s.samples, s.k) < 0.7);
+        if (weak.length && weak.length <= 6) {
+          msg.className = ''; dot.className = ''; dot.textContent = '';
+          msg.textContent = `Conferindo: vou repetir ${weak.length} ${weak.length === 1 ? 'ponto' : 'pontos'}.`;
+          await wait(1800);
+          msg.textContent = '';
+          provisional = model;
+          $('calStep').textContent = 'Repetindo pontos fracos';
+          for (const s of weak) {
+            if (cancelled) break;
+            const got = await runStep(s.k, s.pos);
+            if (got) {
+              const arr = classSamples[s.k];
+              // Troca as amostras fracas pelas novas.
+              for (const v of s.samples) { const j = arr.indexOf(v); if (j >= 0) arr.splice(j, 1); }
+              arr.push(...got);
+              s.samples = got;
+            }
+          }
+          try { model = train(classSamples, head()); } catch { /* mantém o anterior */ }
+        }
+      }
+    }
+
+    frameHook = null;
+    dot.className = ''; dot.textContent = '';
+    $('calStep').textContent = '';
+    if (cancelled) {
+      ov.classList.remove('show');
+      calibrating = false;
+      return status('Calibração cancelada.');
+    }
+    if (!model) {
+      ov.classList.remove('show');
+      calibrating = false;
+      return status('Não deu para calibrar: o rosto sumiu muitas vezes. Tente com mais luz.');
+    }
+
+    // Resumo por canto.
+    const perCorner = [0, 1, 2, 3, CENTER].map((k) => {
+      const ss = steps.filter((s) => s.k === k).flatMap((s) => s.samples);
+      return Math.round(pointAccuracy(model!, ss, k) * 100);
+    });
+    const worst = Math.min(...perCorner.slice(0, 4));
+    msg.className = '';
+    msg.innerHTML = '';
+    const title = document.createElement('b');
+    title.textContent = worst >= 85 ? 'Calibração verificada ✓' : 'Calibração feita, com cantos fracos';
+    msg.append(title);
+    perCorner.forEach((p, k) => {
+      const line = document.createElement('div');
+      line.textContent = `${p >= 85 ? '✓' : '!'} ${CORNER_NAMES[k]}: ${p}%`;
+      msg.append(line);
+    });
+    await wait(3500);
+    msg.textContent = '';
     ov.classList.remove('show');
     calibrating = false;
-    if (cancelled) return status('Calibração cancelada.');
-    try {
-      const head = heads.length ? { x: avgOf(heads, 'x'), y: avgOf(heads, 'y'), w: avgOf(heads, 'w') } : undefined;
-      settings.gazeModel = train(samples, head);
-      settings.inputMode = 'gaze';
-      saveSettings(store, settings);
-      smoother.reset();
-      dwell.reset();
-      applyMode();
-      status('Olhar calibrado. Faça o teste de precisão nos ajustes.');
-    } catch {
-      status('Não deu para calibrar: o rosto sumiu muitas vezes. Tente com mais luz.');
-    }
+
+    settings.gazeModel = model;
+    settings.inputMode = 'gaze';
+    saveSettings(store, settings);
+    smoother.reset();
+    dwell.reset();
+    applyMode();
+    status(worst >= 85
+      ? 'Olhar calibrado. Faça o teste de precisão nos ajustes.'
+      : 'Alguns cantos ficaram fracos. Ajuste a luz e a posição e calibre de novo.');
   }
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BlinkDetector, CENTER, GazeSmoother, classify, headWarning, invert, train, trim } from '../src/gaze';
+import { BlinkDetector, CENTER, GazeSmoother, acceptPoint, classify, headWarning, invert, pointAccuracy, train, trim } from '../src/gaze';
 import { normalize } from '../src/settings';
 
 function rng(seed: number) {
@@ -127,5 +127,28 @@ describe('piscada longa', () => {
     b.update(0.05, 3100);
     for (let t = 3200; t <= 4100; t += 33) if (b.update(0.9, t).long) fired++;
     expect(fired).toBe(2);
+  });
+});
+
+describe('verificação de cada ponto da calibração', () => {
+  const r = rng(13);
+  const model = train(MEANS.map((_, k) => Array.from({ length: 50 }, () => sample(k, r))));
+  it('aceita um ponto bem captado', () => {
+    const got = Array.from({ length: 25 }, () => sample(1, r));
+    expect(acceptPoint(got, 1, model).ok).toBe(true);
+  });
+  it('recusa um ponto com poucas amostras (rosto sumiu)', () => {
+    expect(acceptPoint([sample(1, r)], 1, model)).toMatchObject({ ok: false, reason: 'poucas' });
+  });
+  it('recusa um ponto em que a pessoa olhou para outro canto', () => {
+    const got = Array.from({ length: 25 }, () => sample(2, r));
+    expect(acceptPoint(got, 1, model)).toMatchObject({ ok: false, reason: 'errado' });
+  });
+  it('na primeira volta, sem modelo, só confere a quantidade', () => {
+    const got = Array.from({ length: 25 }, () => sample(2, r));
+    expect(acceptPoint(got, 1, null).ok).toBe(true);
+  });
+  it('mede o acerto de um ponto', () => {
+    expect(pointAccuracy(model, Array.from({ length: 20 }, () => sample(3, r)), 3)).toBeGreaterThan(0.9);
   });
 });
