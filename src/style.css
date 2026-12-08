@@ -113,3 +113,6 @@ summary{font-weight:700;min-height:44px;display:flex;align-items:center;cursor:p
 #mini span.on{background:var(--focus);color:#0E1A2B}
 #center.wait{border-color:var(--focus);animation:waitc 1.2s ease-in-out infinite alternate}
 @keyframes waitc{to{border-color:var(--back)}}
+.big.link{display:grid;place-items:center;text-decoration:none;background:#e2e8f0;color:#0f172a;border:1px solid #94a3b8}
+details.phr{margin:6px 0;border-top:0;padding-top:0}
+details.phr summary{background:#e2e8f0;border-radius:14px;padding:0 16px;min-height:60px;font-size:20px;border:1px solid #94a3b8}

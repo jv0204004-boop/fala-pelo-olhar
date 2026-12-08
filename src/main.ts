@@ -64,6 +64,7 @@ import type { Camera, Frame } from './camera';
     void el.offsetWidth;
     el.classList.add('picked');
     dwell.consume();
+    confirmSound(true);
     if (test) return testChoose(i);
     const b = buttons[i];
     if (!b) return;
@@ -129,7 +130,6 @@ import type { Camera, Frame } from './camera';
   const smoother = new GazeSmoother();
   const blink = new BlinkDetector(settings.blinkMs);
   let gazeTarget: number | null = null;
-  let lastGaze: number | null = null;
   let faceLostSince = 0;
   let frameHook: ((f: Frame, v: number[] | null) => void) | null = null;
   const headSum: Head[] = [];
@@ -161,16 +161,14 @@ import type { Camera, Frame } from './camera';
     }
     const b = blink.update(f.blink, f.now);
     eye.style.setProperty('--b', String(b.progress));
-    if (b.long && settings.blinkSelect) {
-      if (settings.inputMode === 'scan') scanSelect();
-      else if (settings.inputMode === 'gaze' && lastGaze !== null && !calibrating) choose(lastGaze);
-    }
+    // A piscada longa só escolhe na varredura. No modo olhar, fechar os olhos
+    // para descansar nunca pode acionar um botão.
+    if (b.long && settings.blinkSelect && settings.inputMode === 'scan') scanSelect();
     const v = smoother.smooth(f.features);
     frameHook?.(f, b.closed ? null : v);
     if (b.closed) { gazeTarget = null; return; }
     if (settings.inputMode === 'gaze' && settings.gazeModel) {
       gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
-      lastGaze = gazeTarget;
     }
   }
 

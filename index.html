@@ -55,6 +55,12 @@
         <label><input type="radio" name="speed" value="1000"><span>Rápido</span></label>
       </fieldset>
       <p class="small" id="camInfo"></p>
+      <details class="phr"><summary>Editar as frases</summary>
+        <div id="phraseFields"></div>
+        <p class="small">As mudanças valem ao tocar em Fechar.</p>
+      </details>
+      <a class="big link" href="prancha.html" target="_blank" rel="noopener">Prancha de papel para imprimir</a>
+      <p class="small">Tenha sempre uma impressa, para quando o celular, a câmera ou a bateria falharem.</p>
     </div>
 
     <details>
@@ -68,7 +74,7 @@
       </fieldset>
 
       <fieldset><legend>Câmera</legend>
-        <label class="opt"><input type="checkbox" id="blinkSelect"> Piscada longa também escolhe</label>
+        <label class="opt"><input type="checkbox" id="blinkSelect"> Na varredura, a piscada longa escolhe</label>
         <label>Piscada longa: <output id="blinkOut"></output>
           <input type="range" id="blinkMs" min="400" max="3000" step="100"></label>
         <div class="btns">
@@ -88,9 +94,6 @@
         <select id="voice"></select>
       </fieldset>
 
-      <fieldset><legend>Frases</legend>
-        <div id="phraseFields"></div>
-      </fieldset>
 
       <div class="btns"><button type="button" id="resetBtn">Restaurar padrões</button></div>
       <p class="small" id="storeInfo"></p>

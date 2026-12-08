@@ -55,5 +55,5 @@ export function tick(ok = true): void {
   o.connect(g).connect(ctx.destination);
   o.start(t);
   o.stop(t + 0.16);
-  navigator.vibrate?.(ok ? 30 : [60, 60, 60]);
+  try { navigator.vibrate?.(ok ? 30 : [60, 60, 60]); } catch { /* sem vibração */ }
 }
