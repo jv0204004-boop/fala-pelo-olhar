@@ -5,6 +5,8 @@ import type { Model } from './gaze';
 export type InputMode = 'mouse' | 'scan' | 'gaze';
 /** quad: quatro cantos; duo: só esquerda e direita. */
 export type Layout = 'quad' | 'duo';
+/** Como confirmar no modo olhar: dwell = olhar parado enche o botão; blink = piscada firme. */
+export type Confirm = 'dwell' | 'blink';
 
 export interface Settings {
   phrases: Phrases;
@@ -13,6 +15,7 @@ export interface Settings {
   scanMs: number;
   inputMode: InputMode;
   layout: Layout;
+  confirm: Confirm;
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -33,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scanMs: 2000,
   inputMode: 'gaze',
   layout: 'quad',
+  confirm: 'blink',
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -72,6 +76,7 @@ export function normalize(raw: unknown): Settings {
     scanMs: clamp(r.scanMs, LIMITS.scanMs.min, LIMITS.scanMs.max, DEFAULT_SETTINGS.scanMs),
     inputMode: r.inputMode === 'scan' || r.inputMode === 'mouse' ? r.inputMode : 'gaze',
     layout: r.layout === 'duo' ? 'duo' : 'quad',
+    confirm: r.confirm === 'dwell' ? 'dwell' : 'blink',
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     ...models(r),

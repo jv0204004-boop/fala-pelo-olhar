@@ -316,3 +316,65 @@ export function acceptPoint(
   const accuracy = pointAccuracy(model, samples, k);
   return accuracy >= minAccuracy ? { ok: true, reason: null, accuracy } : { ok: false, reason: 'errado', accuracy };
 }
+
+/**
+ * Piscadas de comando (modo piscada): 1 piscada firme escolhe, 2 seguidas apagam ou voltam.
+ * - Piscada natural (curta, menos de minMs) é ignorada.
+ * - Olhos fechados por mais de maxMs (descanso) são ignorados e zeram a contagem.
+ * - Uma piscada firme só vale como "1" depois de gapMs sem uma segunda.
+ */
+export type BlinkEvent = 'single' | 'double' | null;
+
+export class BlinkGesture {
+  closed = false;
+  /** Momento em que os olhos começaram a fechar (para saber o que estava em foco). */
+  closedAt = 0;
+  private count = 0;
+  private lastEnd = 0;
+
+  constructor(
+    public minMs = 400,
+    public maxMs = 2000,
+    public gapMs = 900,
+    private closeAt = 0.5,
+    private openAt = 0.3,
+  ) {}
+
+  update(score: number, now: number): { event: BlinkEvent; closed: boolean; progress: number; started: boolean } {
+    let started = false;
+    if (!this.closed && score >= this.closeAt) {
+      this.closed = true;
+      this.closedAt = now;
+      started = true;
+    } else if (this.closed && score <= this.openAt) {
+      this.closed = false;
+      const dur = now - this.closedAt;
+      if (dur >= this.minMs && dur <= this.maxMs) {
+        this.count++;
+        this.lastEnd = now;
+        if (this.count >= 2) {
+          this.count = 0;
+          return { event: 'double', closed: false, progress: 0, started };
+        }
+      } else if (dur > this.maxMs) {
+        this.count = 0;
+      }
+    }
+    if (!this.closed && this.count === 1 && now - this.lastEnd > this.gapMs) {
+      this.count = 0;
+      return { event: 'single', closed: false, progress: 0, started };
+    }
+    // Progresso até a piscada ficar "firme" (para mostrar no olho do centro).
+    const progress = this.closed ? Math.min(1, (now - this.closedAt) / this.minMs) : 0;
+    return { event: null, closed: this.closed, progress, started };
+  }
+
+  /** Há uma piscada esperando para ver se vem a segunda. */
+  get pending(): boolean {
+    return this.count > 0;
+  }
+
+  reset(): void {
+    this.closed = false; this.count = 0;
+  }
+}

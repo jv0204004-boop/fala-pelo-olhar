@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0E1A2B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fala">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Fala pelo Olhar</title>
 <meta name="claude:search" content="Aplicativo de comunicação alternativa em que a pessoa escolhe frases e escreve olhando para quatro botões grandes nos cantos da tela. Funciona com toque, varredura com uma tecla ou piscada longa, e leitura do olhar pela câmera frontal. O texto escolhido é falado em voz alta.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -35,6 +40,7 @@
     <p class="tag">Quatro escolhas. Um olhar.</p>
     <p class="warn">Protótipo para testes acompanhados. Não substitui outro meio de pedir ajuda.</p>
     <button id="startBtn" class="primary" type="button">Começar</button>
+    <p class="small" id="a2hs"></p>
     <p class="small">O cuidador apoia o celular na frente do rosto e toca em Começar. Na primeira vez, o app calibra o olhar sozinho.</p>
     <p class="warn" id="startErr" role="alert"></p>
   </div>
@@ -54,6 +60,11 @@
         <label><input type="radio" name="glasses" value="com"><span>Com óculos</span></label>
       </fieldset>
       <p class="small">Cada um tem a sua calibração. Ao trocar, o app usa a calibração certa ou calibra na hora.</p>
+      <fieldset class="speed two"><legend>Para escolher</legend>
+        <label><input type="radio" name="confirm" value="blink"><span>Olhar e piscar</span></label>
+        <label><input type="radio" name="confirm" value="dwell"><span>Só olhar</span></label>
+      </fieldset>
+      <p class="small">Olhar e piscar: o olhar acende a opção, uma piscada firme (meio segundo) escolhe e duas piscadas firmes apagam a última letra ou voltam. Piscadas normais e olhos fechados para descansar não contam. Só olhar: a opção enche e é escolhida sozinha.</p>
       <fieldset class="speed two"><legend>Tela</legend>
         <label><input type="radio" name="layout" value="quad"><span>Quatro cantos</span></label>
         <label><input type="radio" name="layout" value="duo"><span>Esquerda e direita</span></label>

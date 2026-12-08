@@ -57,7 +57,9 @@ export type Action =
   | { type: 'speakText' }
   | { type: 'complete'; word: string }
   | { type: 'call' }
-  | { type: 'stopCall' };
+  | { type: 'stopCall' }
+  /** Duas piscadas: apaga a última letra ou volta uma tela. */
+  | { type: 'undo' };
 
 export interface Button {
   label: string;
@@ -184,6 +186,32 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       return { state: { ...state, screen: { name: 'call' } }, effects: [{ type: 'alarmStart' }] };
     case 'stopCall':
       return { state: { ...state, screen: { name: 'home' } }, effects: [{ type: 'alarmStop' }] };
+    case 'undo':
+      return undo(state);
+  }
+}
+
+/** Corrigir: na escrita apaga a última letra; nas outras telas volta um passo. */
+function undo(state: AppState): { state: AppState; effects: Effect[] } {
+  const s = state.screen;
+  const to = (screen: Screen) => ({ state: { ...state, screen }, effects: [] as Effect[] });
+  switch (s.name) {
+    case 'write':
+      return { state: { ...state, text: state.text.slice(0, -1) }, effects: [] };
+    case 'trio':
+      return to({ name: 'group', group: s.group });
+    case 'group':
+    case 'menu':
+    case 'spoken':
+      return to({ name: 'write' });
+    case 'yesno':
+      return to({ name: 'extras' });
+    case 'call':
+      return reduce(state, { type: 'stopCall' });
+    case 'category':
+    case 'extras':
+    case 'home':
+      return to({ name: 'home' });
   }
 }
 

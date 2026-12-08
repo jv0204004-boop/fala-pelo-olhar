@@ -147,3 +147,13 @@ body.duo #status{font-size:12px}
   #center{max-height:62%}
   #eye{width:48px;height:36px;flex:none}
 }
+/* Celular deitado: painel do centro menor, sem o mapa (os rótulos dos cantos já se leem). */
+@media (orientation:landscape) and (max-height:600px){
+  #center{width:min(30%,340px);min-height:0;max-height:48%;padding:6px 10px;gap:2px}
+  #mini{display:none}
+  #title{font-size:13px}
+  #gear{font-size:12px;min-height:30px;padding:3px 8px}
+  #text{font-size:clamp(16px,5vmin,26px)}
+  #status{font-size:12px;line-height:1.25}
+  #eye{width:40px;height:30px}
+}

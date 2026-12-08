@@ -6,7 +6,7 @@ import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 
 {
@@ -88,6 +88,10 @@ import type { Camera, Frame } from './camera';
   }
 
   function status(msg: string): void {
+    // Sem aviso, no modo piscada, lembra como escolher.
+    if (!msg && settings.inputMode === 'gaze' && settings.confirm === 'blink' && !test && settings.gazeModel) {
+      msg = 'Pisque firme 1 vez: escolher · 2 vezes: apagar ou voltar';
+    }
     $('status').textContent = msg;
   }
 
@@ -185,6 +189,33 @@ import type { Camera, Frame } from './camera';
   let camera: Camera | null = null;
   const smoother = new GazeSmoother();
   const blink = new BlinkDetector(settings.blinkMs);
+  const gesture = new BlinkGesture();
+  // Últimos focos com horário: na piscada vale o que estava aceso um pouco antes de fechar
+  // (ao fechar, a íris desce e o olhar parece ir para baixo).
+  const focusLog: { t: number; f: number | null }[] = [];
+  let heldFocus: number | null = null;
+  const blinkMode = () => settings.inputMode === 'gaze' && settings.confirm === 'blink' && !test;
+  function focusBefore(t: number): number | null {
+    let f: number | null = null;
+    for (const e of focusLog) { if (e.t <= t) f = e.f; else break; }
+    return f;
+  }
+  function undoStep(): void {
+    if (!started) return;
+    confirmSound(false);
+    if (isDuo()) {
+      if (state.screen.name === 'call') {
+        const r = reduce(state, { type: 'stopCall' });
+        state = r.state; r.effects.forEach(run);
+      } else duo.reset();
+      duoLastAt = performance.now();
+      return render();
+    }
+    const r = reduce(state, { type: 'undo' });
+    state = r.state;
+    r.effects.forEach(run);
+    render();
+  }
   let gazeTarget: number | null = null;
   let faceLostSince = 0;
   let frameHook: ((f: Frame, v: number[] | null) => void) | null = null;
@@ -223,11 +254,20 @@ import type { Camera, Frame } from './camera';
     }
     const b = blink.update(f.blink, f.now);
     eye.style.setProperty('--b', String(b.progress));
+    if (blinkMode() && started && !calibrating && !isOverlayOpen()) {
+      const g = gesture.update(f.blink, f.now);
+      eye.style.setProperty('--b', String(g.progress));
+      // Guarda o foco de ~250 ms antes de os olhos começarem a fechar.
+      if (g.started) heldFocus = focusBefore(gesture.closedAt - 250);
+      if (g.event === 'single' && heldFocus !== null) { const k = heldFocus; heldFocus = null; choose(k); }
+      else if (g.event === 'double') { heldFocus = null; undoStep(); }
+      else if (g.event === 'single') heldFocus = null;
+    }
     // A piscada longa só escolhe na varredura. No modo olhar, fechar os olhos
     // para descansar nunca pode acionar um botão.
     if (b.long && settings.blinkSelect && settings.inputMode === 'scan') scanSelect();
     // No modo esquerda e direita, a piscada longa só recomeça a lista (não fala nada).
-    else if (b.long && isDuo() && settings.inputMode === 'gaze' && !calibrating && !duo.atStart) {
+    else if (b.long && isDuo() && settings.inputMode === 'gaze' && !blinkMode() && !calibrating && !duo.atStart) {
       duo.reset();
       render();
       status('Voltou para a lista completa.');
@@ -293,11 +333,20 @@ import type { Camera, Frame } from './camera';
   function tick(now: number): void {
     if (started && !isOverlayOpen() && settings.inputMode !== 'scan') {
       const target = settings.inputMode === 'gaze' ? gazeTarget : hover;
-      const u = dwell.update(target, now);
-      setFocus(u.focus, u.progress);
-      // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
-      $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode === 'gaze');
-      if (u.selected !== null) choose(u.selected);
+      if (blinkMode()) {
+        // Modo piscada: o olhar só acende. Com os olhos fechados, fica aceso o que estava antes.
+        focusLog.push({ t: now, f: target });
+        while (focusLog.length && now - focusLog[0].t > 1500) focusLog.shift();
+        const shown = gesture.closed || gesture.pending ? heldFocus : target;
+        setFocus(shown, 0);
+        $('center').classList.remove('wait');
+      } else {
+        const u = dwell.update(target, now);
+        setFocus(u.focus, u.progress);
+        // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
+        $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode === 'gaze');
+        if (u.selected !== null) choose(u.selected);
+      }
     }
     // Sem escolha por 20 s no meio da divisão, volta para a lista completa.
     if (started && isDuo() && !duo.atStart && now - duoLastAt > 20000) {
@@ -314,10 +363,13 @@ import type { Camera, Frame } from './camera';
   // para valer para o botão inteiro. O centro aparece três vezes.
   const LABEL_POS: [number, number][] = [[16, 13], [84, 13], [16, 87], [84, 87], [50, 50]];
   const MID_POS: [number, number][] = [[26, 28], [74, 28], [26, 72], [74, 72], [50, 50]];
+  const DEEP_POS: [number, number][] = [[8, 6], [92, 6], [8, 94], [92, 94], [50, 50]];
   const CAL_STEPS: [number, [number, number][]][] = [
     [CENTER, LABEL_POS], [0, LABEL_POS], [1, LABEL_POS], [3, LABEL_POS], [2, LABEL_POS],
     [CENTER, LABEL_POS], [0, MID_POS], [1, MID_POS], [3, MID_POS], [2, MID_POS],
     [CENTER, LABEL_POS], [2, LABEL_POS], [3, LABEL_POS], [1, LABEL_POS], [0, LABEL_POS],
+    // Os cantos de baixo são os mais difíceis (a pálpebra cobre a íris): mais pontos neles.
+    [2, DEEP_POS], [3, DEEP_POS], [2, MID_POS], [3, MID_POS],
   ];
   const CORNER_NAMES = ['superior esquerdo', 'superior direito', 'inferior esquerdo', 'inferior direito', 'centro'];
 
@@ -567,6 +619,8 @@ import type { Camera, Frame } from './camera';
     duo.reset(duoItems(settings.phrases));
     applyMode();
     render();
+    gesture.reset(); heldFocus = null;
+    if (!$('status').textContent) status('');
     // Trocou para um perfil (com ou sem óculos) ainda sem calibração: calibra agora.
     if (started && settings.inputMode === 'gaze' && !settings.gazeModel && !calibrating) void calibrate();
   }
@@ -580,6 +634,7 @@ import type { Camera, Frame } from './camera';
     (f.querySelector(`input[name=mode][value=${settings.inputMode}]`) as HTMLInputElement).checked = true;
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
+    document.querySelectorAll<HTMLInputElement>('input[name=confirm]').forEach((r) => { r.checked = r.value === settings.confirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
     $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
@@ -621,6 +676,7 @@ import type { Camera, Frame } from './camera';
       inputMode: mode,
       blinkSelect: $<HTMLInputElement>('blinkSelect').checked,
       layout: (f.querySelector('input[name=layout]:checked') as HTMLInputElement | null)?.value,
+      confirm: (f.querySelector('input[name=confirm]:checked') as HTMLInputElement | null)?.value,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
       scanMs: Number($<HTMLInputElement>('scanMs').value),
@@ -689,6 +745,14 @@ import type { Camera, Frame } from './camera';
   });
 
   // ---------- Início ----------
+  // No iPhone, o Safari não tem tela cheia: aberto pela Tela de Início, o app ocupa a tela toda.
+  {
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (ios && !standalone) {
+      $('a2hs').textContent = 'Dica: para usar a tela inteira, toque em Compartilhar e depois em "Adicionar à Tela de Início". Abra o app pelo ícone.';
+    }
+  }
   $('startBtn').addEventListener('click', () => {
     // Entra primeiro; o resto é opcional e não pode travar a entrada.
     $('startOverlay').classList.remove('show');
