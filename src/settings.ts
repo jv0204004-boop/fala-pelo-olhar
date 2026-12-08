@@ -1,5 +1,6 @@
 import { CATEGORIES, DEFAULT_PHRASES, Phrases } from './model';
 import type { Model } from './gaze';
+import type { AiModel } from './ai';
 
 /** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
 export type InputMode = 'mouse' | 'scan' | 'gaze';
@@ -18,6 +19,9 @@ export interface Settings {
   confirm: Confirm;
   /** false: piscada normal basta; true: precisa fechar os olhos uns 0,4 s. */
   blinkFirm: boolean;
+  /** Chave da API da Anthropic colada pelo cuidador (vazia = sem IA). Fica só neste aparelho. */
+  aiKey: string;
+  aiModel: AiModel;
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -40,6 +44,8 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: 'quad',
   confirm: 'blink',
   blinkFirm: false,
+  aiKey: '',
+  aiModel: 'claude-opus-5-5',
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -81,6 +87,8 @@ export function normalize(raw: unknown): Settings {
     layout: r.layout === 'duo' ? 'duo' : 'quad',
     confirm: r.confirm === 'dwell' ? 'dwell' : 'blink',
     blinkFirm: r.blinkFirm === true,
+    aiKey: typeof r.aiKey === 'string' ? r.aiKey.trim() : '',
+    aiModel: r.aiModel === 'claude-haiku-5-5' ? 'claude-haiku-5-5' : 'claude-opus-5-5',
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     ...models(r),

@@ -85,6 +85,14 @@
         <div id="phraseFields"></div>
         <p class="small">As mudanças valem ao tocar em Fechar.</p>
       </details>
+      <details class="phr" id="aiBox"><summary>Ajuda da IA na escrita</summary>
+        <p class="small">Com a IA, o menu da escrita ganha <b>Sugestões</b>: frases inteiras a partir de poucas letras e da conversa. Precisa de internet e de uma chave da Anthropic (paga por uso: o Haiku custa centavos por dia; o Opus, alguns reais num dia de muito uso). Sem chave ou sem internet, o app continua com as sugestões de palavras.</p>
+        <label class="field">Chave da API (começa com sk-ant-)<input type="password" id="aiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-..."></label>
+        <label class="field">Modelo<select id="aiModel"></select></label>
+        <button type="button" id="aiTest" class="big alt">Testar a IA</button>
+        <p class="small" id="aiInfo"></p>
+        <p class="small">A chave fica guardada só neste celular. O texto digitado e as últimas frases faladas são enviados à Anthropic para gerar as sugestões.</p>
+      </details>
       <a class="big link" href="prancha.html" target="_blank" rel="noopener">Prancha de papel para imprimir</a>
       <p class="small">Tenha sempre uma impressa, para quando o celular, a câmera ou a bateria falharem.</p>
     </div>

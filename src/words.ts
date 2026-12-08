@@ -45,3 +45,15 @@ export function complete(text: string, word: string): string {
   const i = text.lastIndexOf(' ');
   return text.slice(0, i + 1) + word + ' ';
 }
+
+/** Até n palavras para o começo digitado, em maiúsculas, na ordem de prioridade. */
+export function suggestMany(prefix: string, n: number): string[] {
+  if (!prefix) return [];
+  const p = plain(prefix);
+  const out: string[] = [];
+  for (const w of WORDS) {
+    if (plain(w).startsWith(p) && !out.includes(w.toUpperCase())) out.push(w.toUpperCase());
+    if (out.length >= n) break;
+  }
+  return out;
+}

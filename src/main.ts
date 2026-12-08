@@ -8,6 +8,7 @@ import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, BlinkGesture, CENTER, closeThreshold, median, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
+import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
 
 {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -53,6 +54,7 @@ import type { Camera, Frame } from './camera';
   function render(): void {
     if (isDuo()) return renderDuo();
     document.body.classList.remove('duo');
+    maybeFetchAi();
     buttons = test ? testButtons() : buttonsFor(state, settings.phrases);
     const s = state.screen.name;
     corners.forEach((el, i) => {
@@ -63,11 +65,12 @@ import type { Camera, Frame } from './camera';
       if (!test && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
       if (!test && s === 'trio' && i < 3) el.classList.add('letter');
       if (!test && s === 'category' && i < 3) el.classList.add('phrase');
+      if (!test && s === 'suggest' && i < 2) el.classList.add('phrase');
       el.style.removeProperty('--n');
       el.setAttribute('aria-label', b.label || 'vazio');
     });
     document.querySelectorAll('#mini span').forEach((el, i) => { el.textContent = buttons[i]?.label ?? ''; });
-    const writing = ['write', 'group', 'trio', 'menu', 'spoken'].includes(s);
+    const writing = ['write', 'group', 'trio', 'menu', 'suggest', 'spoken'].includes(s);
     $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? `Frases · ${CATEGORY_LABELS[state.screen.cat]}` : SCREEN_TITLES[s];
     const text = $('text');
     text.classList.toggle('typing', writing && !test);
@@ -75,6 +78,48 @@ import type { Camera, Frame } from './camera';
     else if (s === 'call') text.textContent = 'Chamando! Este aviso não liga para ninguém.';
     else text.textContent = writing ? state.text : state.lastSpoken;
     setFocus(focusIndex, 0);
+  }
+
+  // ---------- IA na escrita ----------
+  // Enquanto a pessoa escreve, as sugestões já vão sendo pedidas, para estarem prontas
+  // quando ela abrir Sugestões. Cada texto é pedido uma vez só (cache).
+  const aiCache = new Map<string, string[]>();
+  let aiFor = '';
+  let aiTimer: number | undefined;
+  let aiAbort: AbortController | null = null;
+  const AI_SCREENS = ['write', 'group', 'trio', 'menu', 'suggest'];
+  function maybeFetchAi(): void {
+    state.ai = !!settings.aiKey;
+    if (!state.ai || !AI_SCREENS.includes(state.screen.name)) return;
+    const key = `${state.text.trim()}|${state.history.slice(-3).join('|')}`;
+    if (key === aiFor) return;
+    aiFor = key;
+    clearTimeout(aiTimer);
+    aiAbort?.abort();
+    const cached = aiCache.get(key);
+    state.aiSuggestions = cached ?? null;
+    if (cached) return;
+    const text = state.text, history = [...state.history];
+    aiTimer = window.setTimeout(() => {
+      const ctl = new AbortController();
+      aiAbort = ctl;
+      aiSuggest(text, history, settings.aiKey, settings.aiModel, ctl.signal)
+        .then((list) => {
+          aiCache.set(key, list);
+          if (aiFor !== key) return;
+          state.aiSuggestions = list;
+          if (state.screen.name === 'suggest') render();
+        })
+        .catch((err) => {
+          if (aiFor !== key || ctl.signal.aborted) return;
+          // Sem IA agora: a tela de sugestões mostra as palavras do próprio app.
+          state.aiSuggestions = [];
+          aiFor = '';
+          const msg = aiErrorText(err);
+          if (msg) status(msg);
+          if (state.screen.name === 'suggest') render();
+        });
+    }, 250);
   }
 
   let focusIndex: number | null = null;
@@ -666,6 +711,7 @@ import type { Camera, Frame } from './camera';
   function closeSettings(): void {
     if ($('settings').classList.contains('show')) readForm();
     saveSettings(store, settings);
+    aiFor = ''; aiCache.clear();
     $('settings').classList.remove('show');
     duo.reset(duoItems(settings.phrases));
     applyMode();
@@ -686,6 +732,11 @@ import type { Camera, Frame } from './camera';
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
     document.querySelectorAll<HTMLInputElement>('input[name=confirm]').forEach((r) => { r.checked = r.value === settings.confirm; });
+    $<HTMLInputElement>('aiKey').value = settings.aiKey;
+    const am = $<HTMLSelectElement>('aiModel');
+    am.replaceChildren(...AI_MODELS.map((m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; return o; }));
+    am.value = settings.aiModel;
+    $('aiInfo').textContent = settings.aiKey ? 'IA ligada.' : 'IA desligada (sem chave).';
     document.querySelectorAll<HTMLInputElement>('input[name=blinkFirm]').forEach((r) => { r.checked = (r.value === 'firme') === settings.blinkFirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
@@ -730,6 +781,8 @@ import type { Camera, Frame } from './camera';
       layout: (f.querySelector('input[name=layout]:checked') as HTMLInputElement | null)?.value,
       confirm: (f.querySelector('input[name=confirm]:checked') as HTMLInputElement | null)?.value,
       blinkFirm: (f.querySelector('input[name=blinkFirm]:checked') as HTMLInputElement | null)?.value === 'firme',
+      aiKey: $<HTMLInputElement>('aiKey').value,
+      aiModel: $<HTMLSelectElement>('aiModel').value,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
       scanMs: Number($<HTMLInputElement>('scanMs').value),
@@ -777,6 +830,20 @@ import type { Camera, Frame } from './camera';
     else if ($('status').textContent === noVoice && ptVoices().length) status('');
   });
 
+  $('aiTest').addEventListener('click', async () => {
+    readForm();
+    const info = $('aiInfo');
+    if (!settings.aiKey) { info.textContent = 'Cole a chave primeiro.'; return; }
+    info.textContent = 'Testando…';
+    const t0 = performance.now();
+    try {
+      const list = await aiSuggest('QUERO AG', ['Oi.'], settings.aiKey, settings.aiModel);
+      const s = ((performance.now() - t0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+      info.textContent = `Funcionou em ${s} s. Para "QUERO AG" sugeriu: ${list.join(' / ')}`;
+    } catch (err) {
+      info.textContent = aiErrorText(err) || 'Não deu certo.';
+    }
+  });
   $('testVoice').addEventListener('click', () => {
     readForm();
     $('voiceInfo').textContent = 'Testando…';

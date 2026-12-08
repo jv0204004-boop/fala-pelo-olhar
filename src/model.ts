@@ -1,5 +1,5 @@
 // Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
-import { complete, lastToken, suggest } from './words';
+import { complete, lastToken, suggest, suggestMany } from './words';
 
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
@@ -36,6 +36,8 @@ export type Screen =
   | { name: 'group'; group: number }
   | { name: 'trio'; group: number; trio: number }
   | { name: 'menu' }
+  /** Sugestões para terminar a frase (IA ou palavras do app). */
+  | { name: 'suggest' }
   | { name: 'spoken' }
   | { name: 'yesno' }
   | { name: 'call' };
@@ -45,6 +47,12 @@ export interface AppState {
   text: string;
   /** Última frase falada, mostrada no centro. */
   lastSpoken: string;
+  /** Últimas frases faladas (contexto para a IA). */
+  history: string[];
+  /** Ajuda da IA ligada (há chave). */
+  ai: boolean;
+  /** Sugestões da IA para o texto atual; null = ainda pensando. */
+  aiSuggestions: string[] | null;
 }
 
 export type Action =
@@ -59,7 +67,10 @@ export type Action =
   | { type: 'call' }
   | { type: 'stopCall' }
   /** Duas piscadas: apaga a última letra ou volta uma tela. */
-  | { type: 'undo' };
+  | { type: 'undo' }
+  /** Troca o texto pela frase sugerida. */
+  | { type: 'useSuggestion'; text: string }
+  | { type: 'noop' };
 
 export interface Button {
   label: string;
@@ -73,7 +84,19 @@ export type Effect =
   | { type: 'alarmStart' }
   | { type: 'alarmStop' };
 
-export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '' });
+export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '', history: [], ai: false, aiSuggestions: null });
+
+const remember = (history: string[], text: string): string[] => [...history, text].slice(-8);
+
+/** Frases para a tela de sugestões: as da IA ou, sem IA, palavras do app que completam a última. */
+export function suggestionsFor(state: AppState): (string | null)[] {
+  if (state.ai) {
+    if (state.aiSuggestions === null) return [null, null];
+    if (state.aiSuggestions.length) return [state.aiSuggestions[0] ?? '', state.aiSuggestions[1] ?? ''];
+  }
+  const words = suggestMany(lastToken(state.text), 2);
+  return [words[0] ? complete(state.text, words[0]).trim() : '', words[1] ? complete(state.text, words[1]).trim() : ''];
+}
 
 const go = (screen: Screen): Action => ({ type: 'go', screen });
 const back = (screen: Screen): Button => ({ label: 'Voltar', action: go(screen), kind: 'back' });
@@ -124,15 +147,28 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
       ] as [Button, Button, Button, Button];
     case 'menu': {
       // A palavra sugerida ocupa o lugar do Espaço: escolher completa a palavra e já põe o espaço.
+      // Com a IA ligada, esse canto abre as frases sugeridas (onde também está o Espaço).
       const word = suggest(lastToken(state.text));
       return [
-        word
+        state.ai
+          ? { label: 'Sugestões', action: go({ name: 'suggest' }), kind: 'answer' }
+          : word
           ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
           : { label: 'Espaço', action: { type: 'space' } },
         { label: 'Apagar', action: { type: 'erase' } },
         { label: 'Falar', action: { type: 'speakText' }, kind: 'answer' },
         { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
       ];
+    }
+    case 'suggest': {
+      const [a, b] = suggestionsFor(state);
+      const item = (t: string | null): Button =>
+        t === null
+          ? { label: 'Pensando…', action: { type: 'noop' } }
+          : t
+            ? { label: t, action: { type: 'useSuggestion', text: t }, kind: 'answer' }
+            : { label: '', action: { type: 'noop' } };
+      return [item(a), item(b), { label: 'Espaço', action: { type: 'space' } }, back({ name: 'menu' })];
     }
     case 'spoken':
       return [
@@ -161,7 +197,7 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       return { state: { ...state, screen: action.screen }, effects: [] };
     case 'say':
       return {
-        state: { ...state, lastSpoken: action.text, screen: action.then ?? state.screen },
+        state: { ...state, lastSpoken: action.text, history: remember(state.history, action.text), screen: action.then ?? state.screen },
         effects: [{ type: 'speak', text: action.text }],
       };
     case 'letter':
@@ -178,7 +214,7 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       const text = state.text.trim();
       if (!text) return { state, effects: [] };
       return {
-        state: { ...state, lastSpoken: text, screen: { name: 'spoken' } },
+        state: { ...state, lastSpoken: text, history: remember(state.history, text), screen: { name: 'spoken' } },
         effects: [{ type: 'speak', text: text.toLowerCase() }],
       };
     }
@@ -188,6 +224,13 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       return { state: { ...state, screen: { name: 'home' } }, effects: [{ type: 'alarmStop' }] };
     case 'undo':
       return undo(state);
+    case 'noop':
+      return { state, effects: [] };
+    case 'useSuggestion': {
+      // A frase entra no texto (em maiúsculas, como a escrita) e o menu abre com Falar à vista.
+      const t = action.text.toUpperCase().replace(/\s+$/, '') + ' ';
+      return { state: { ...state, text: t, aiSuggestions: null, screen: { name: 'menu' } }, effects: [] };
+    }
   }
 }
 
@@ -204,6 +247,8 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
     case 'menu':
     case 'spoken':
       return to({ name: 'write' });
+    case 'suggest':
+      return to({ name: 'menu' });
     case 'yesno':
       return to({ name: 'extras' });
     case 'call':
@@ -223,6 +268,7 @@ export const SCREEN_TITLES: Record<Screen['name'], string> = {
   group: 'Escrever',
   trio: 'Escrever',
   menu: 'Menu da escrita',
+  suggest: 'Sugestões',
   spoken: 'Falado',
   yesno: 'Sim ou não',
   call: 'Chamando',
