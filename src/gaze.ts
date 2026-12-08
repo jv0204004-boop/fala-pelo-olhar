@@ -15,14 +15,20 @@ const NOSE = 1;
 const LEFT_CHEEK = 234;
 const RIGHT_CHEEK = 454;
 
-function irisRatio(lm: Point[], e: typeof EYE_A): [number, number] {
+/** Posição da cabeça na imagem, para avisar quando ela sai do lugar da calibração. */
+export interface Head { x: number; y: number; w: number }
+
+function eye(lm: Point[], e: typeof EYE_A): { h: number; v: number; open: number } {
   const o = lm[e.outer], i = lm[e.inner], c = lm[e.iris], t = lm[e.top], b = lm[e.bottom];
   const dx = i.x - o.x, dy = i.y - o.y;
   const len2 = dx * dx + dy * dy || 1e-6;
+  const len = Math.sqrt(len2);
+  // Horizontal: projeção da íris no eixo do olho. Vertical: distância da íris
+  // até a linha dos cantos, perpendicular ao eixo (não depende da pálpebra).
   const h = ((c.x - o.x) * dx + (c.y - o.y) * dy) / len2;
-  const span = b.y - t.y;
-  const v = Math.abs(span) < 1e-6 ? 0.5 : (c.y - t.y) / span;
-  return [h, v];
+  const v = ((c.y - o.y) * dx - (c.x - o.x) * dy) / len2;
+  const open = Math.hypot(b.x - t.x, b.y - t.y) / len;
+  return { h, v, open };
 }
 
 export function blendshapeMap(cats: Category[] | undefined): Record<string, number> {
@@ -36,99 +42,187 @@ export function blinkScore(bs: Record<string, number>): number {
   return Math.min(bs.eyeBlinkLeft ?? 0, bs.eyeBlinkRight ?? 0);
 }
 
+export function headOf(lm: Point[]): Head {
+  return {
+    x: lm[NOSE].x,
+    y: lm[NOSE].y,
+    w: Math.abs(lm[RIGHT_CHEEK].x - lm[LEFT_CHEEK].x),
+  };
+}
+
 /**
- * Vetor de sinais de um quadro: posição da íris nos dois olhos, direção do olhar
- * estimada pelo MediaPipe e posição/rotação da cabeça.
+ * Vetor de sinais de um quadro: posição da íris nos dois olhos, abertura dos olhos
+ * (olhar para baixo fecha um pouco a pálpebra), direção estimada pelo MediaPipe e
+ * posição/rotação da cabeça.
  */
 export function features(lm: Point[], bs: Record<string, number>, matrix?: number[]): number[] {
-  const [ha, va] = irisRatio(lm, EYE_A);
-  const [hb, vb] = irisRatio(lm, EYE_B);
+  const a = eye(lm, EYE_A);
+  const b = eye(lm, EYE_B);
   const g = (k: string) => bs[k] ?? 0;
   const lookH = g('eyeLookOutLeft') + g('eyeLookInRight') - g('eyeLookInLeft') - g('eyeLookOutRight');
   const lookV = g('eyeLookUpLeft') + g('eyeLookUpRight') - g('eyeLookDownLeft') - g('eyeLookDownRight');
-  const faceW = Math.abs(lm[RIGHT_CHEEK].x - lm[LEFT_CHEEK].x) || 1e-6;
-  const nose = lm[NOSE];
+  const head = headOf(lm);
+  const faceW = head.w || 1e-6;
   const midX = (lm[RIGHT_CHEEK].x + lm[LEFT_CHEEK].x) / 2;
-  let yaw = (nose.x - midX) / faceW;
+  let yaw = (head.x - midX) / faceW;
   let pitch = 0;
   if (matrix && matrix.length === 16) {
     // Matriz 4x4 em ordem de colunas.
     yaw = Math.atan2(matrix[8], matrix[10]);
     pitch = Math.asin(Math.max(-1, Math.min(1, -matrix[9])));
   }
-  return [(ha + hb) / 2, (va + vb) / 2, lookH, lookV, yaw, pitch, nose.x, nose.y];
+  return [
+    (a.h + (1 - b.h)) / 2, // os cantos do olho B estão espelhados
+    (a.v - b.v) / 2,
+    (a.open + b.open) / 2,
+    lookH,
+    lookV,
+    yaw,
+    pitch,
+    head.x,
+    head.y,
+  ];
 }
 
 export interface Model {
+  /** Centro médio de cada classe. */
   centroids: number[][];
-  scale: number[];
+  /** Inversa da covariância comum às classes (distância de Mahalanobis). */
+  inv: number[][];
   /** Distância máxima aceita; além disso, o olhar fica sem alvo. */
   maxDist: number;
+  /** Posição da cabeça durante a calibração. */
+  head?: Head;
+}
+
+function mean(rows: number[][]): number[] {
+  const m = new Array(rows[0].length).fill(0);
+  for (const r of rows) for (let d = 0; d < m.length; d++) m[d] += r[d] / rows.length;
+  return m;
+}
+
+/** Inversa por Gauss-Jordan (matrizes pequenas, já regularizadas). */
+export function invert(m: number[][]): number[][] {
+  const n = m.length;
+  const a = m.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+    [a[c], a[p]] = [a[p], a[c]];
+    const pv = a[c][c] || 1e-12;
+    for (let j = 0; j < 2 * n; j++) a[c][j] /= pv;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = a[r][c];
+      if (f) for (let j = 0; j < 2 * n; j++) a[r][j] -= f * a[c][j];
+    }
+  }
+  return a.map((row) => row.slice(n));
+}
+
+/** Tira as amostras mais distantes da mediana de cada sinal (olhares fora do ponto). */
+export function trim(rows: number[][], keep = 0.8): number[][] {
+  if (rows.length < 6) return rows;
+  const dim = rows[0].length;
+  const med = Array.from({ length: dim }, (_, d) => {
+    const s = rows.map((r) => r[d]).sort((x, y) => x - y);
+    return s[Math.floor(s.length / 2)];
+  });
+  const mad = Array.from({ length: dim }, (_, d) => {
+    const s = rows.map((r) => Math.abs(r[d] - med[d])).sort((x, y) => x - y);
+    return s[Math.floor(s.length / 2)] || 1e-6;
+  });
+  const score = (r: number[]) => r.reduce((acc, v, d) => acc + ((v - med[d]) / mad[d]) ** 2, 0);
+  return [...rows].sort((x, y) => score(x) - score(y)).slice(0, Math.max(5, Math.round(rows.length * keep)));
 }
 
 /**
- * Treina a classificação por canto: centro médio de cada classe e escala de cada
- * sinal pela variação dentro das classes. Sinais que mudam muito entre os cantos e
- * pouco quando a pessoa olha para o mesmo ponto pesam mais.
+ * Treina a classificação por canto com análise discriminante linear: centro de cada
+ * classe e covariância comum, encolhida em direção à diagonal para ficar estável com
+ * poucas amostras. Sinais correlacionados (íris e direção do MediaPipe) deixam de
+ * contar em dobro, e os que separam melhor os cantos pesam mais.
  */
-export function train(samples: number[][][]): Model {
-  if (samples.length !== N_CLASSES || samples.some((s) => s.length < 3)) {
+export function train(samples: number[][][], head?: Head): Model {
+  if (samples.length !== N_CLASSES || samples.some((s) => s.length < 5)) {
     throw new Error('Calibração incompleta');
   }
-  const dim = samples[0][0].length;
-  const centroids = samples.map((s) => {
-    const c = new Array(dim).fill(0);
-    for (const v of s) for (let d = 0; d < dim; d++) c[d] += v[d] / s.length;
-    return c;
-  });
-  const variance = new Array(dim).fill(0);
+  const clean = samples.map((s) => trim(s));
+  const dim = clean[0][0].length;
+  const centroids = clean.map(mean);
+  const cov = Array.from({ length: dim }, () => new Array(dim).fill(0));
   let n = 0;
-  samples.forEach((s, k) => {
+  clean.forEach((s, k) => {
     for (const v of s) {
-      for (let d = 0; d < dim; d++) variance[d] += (v[d] - centroids[k][d]) ** 2;
+      for (let i = 0; i < dim; i++) {
+        const di = v[i] - centroids[k][i];
+        for (let j = 0; j < dim; j++) cov[i][j] += di * (v[j] - centroids[k][j]);
+      }
       n++;
     }
   });
-  // Piso relativo evita que um sinal quase parado domine a distância.
-  const spread = centroids[0].map((_, d) => {
+  // Encolhimento: 70% covariância, 30% diagonal, com piso relativo à distância entre cantos.
+  const spread = Array.from({ length: dim }, (_, d) => {
     const vals = centroids.map((c) => c[d]);
     return Math.max(...vals) - Math.min(...vals);
   });
-  const scale = variance.map((v, d) => Math.max(Math.sqrt(v / n), spread[d] * 0.08, 1e-4));
-  const model: Model = { centroids, scale, maxDist: Infinity };
-  // Distância típica das amostras ao próprio centro, para rejeitar olhares fora da tela.
+  for (let i = 0; i < dim; i++) {
+    for (let j = 0; j < dim; j++) {
+      cov[i][j] /= n;
+      if (i !== j) cov[i][j] *= 0.7;
+    }
+    cov[i][i] = Math.max(cov[i][i], (spread[i] * 0.05) ** 2, 1e-8);
+  }
+  const model: Model = { centroids, inv: invert(cov), maxDist: Infinity, head };
   const own: number[] = [];
-  samples.forEach((s, k) => s.forEach((v) => own.push(dist(model, v, k))));
+  clean.forEach((s, k) => s.forEach((v) => own.push(distance(model, v, k))));
   own.sort((a, b) => a - b);
   const p90 = own[Math.floor(own.length * 0.9)] ?? 1;
-  model.maxDist = Math.max(3, p90 * 2.5);
+  model.maxDist = Math.max(4, p90 * 3);
   return model;
 }
 
-function dist(m: Model, v: number[], k: number): number {
+export function distance(m: Model, v: number[], k: number): number {
+  const c = m.centroids[k];
+  const d = v.map((x, i) => x - c[i]);
   let s = 0;
-  for (let d = 0; d < v.length; d++) s += ((v[d] - m.centroids[k][d]) / m.scale[d]) ** 2;
-  return Math.sqrt(s);
+  for (let i = 0; i < d.length; i++) {
+    let row = 0;
+    for (let j = 0; j < d.length; j++) row += m.inv[i][j] * d[j];
+    s += d[i] * row;
+  }
+  return Math.sqrt(Math.max(0, s));
 }
 
 /** Classe mais próxima (0 a 3 canto, 4 centro) ou null se o olhar estiver longe de todas. */
 export function classify(m: Model, v: number[]): number | null {
   let best = -1, bestD = Infinity;
   for (let k = 0; k < m.centroids.length; k++) {
-    const d = dist(m, v, k);
+    const d = distance(m, v, k);
     if (d < bestD) { bestD = d; best = k; }
   }
   return bestD <= m.maxDist ? best : null;
 }
 
-/** Suaviza o sinal e só troca de alvo depois de alguns quadros seguidos. */
+/** A cabeça saiu do lugar da calibração? Devolve um aviso ou ''. */
+export function headWarning(ref: Head | undefined, now: Head): string {
+  if (!ref || !ref.w) return '';
+  const dx = (now.x - ref.x) / ref.w;
+  const dy = (now.y - ref.y) / ref.w;
+  const scale = now.w / ref.w;
+  if (scale < 0.8) return 'Aproxime um pouco o celular do rosto.';
+  if (scale > 1.25) return 'Afaste um pouco o celular do rosto.';
+  if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) return 'Volte o rosto para a posição da calibração.';
+  return '';
+}
+
+/** Suaviza o sinal e só troca de alvo depois de o olhar ficar no mesmo canto por um tempo. */
 export class GazeSmoother {
   private ema: number[] | null = null;
   private candidate: number | null = null;
-  private count = 0;
+  private since = 0;
   private stable: number | null = null;
 
-  constructor(private alpha = 0.4, private confirmFrames = 3) {}
+  constructor(private alpha = 0.35, private confirmMs = 180) {}
 
   smooth(v: number[]): number[] {
     this.ema = this.ema ? this.ema.map((e, i) => e + this.alpha * (v[i] - e)) : [...v];
@@ -136,16 +230,15 @@ export class GazeSmoother {
   }
 
   /** Recebe a classe bruta do quadro e devolve o canto estável (null = centro ou nenhum). */
-  push(cls: number | null): number | null {
+  push(cls: number | null, now: number): number | null {
     const target = cls === CENTER ? null : cls;
-    if (target === this.candidate) this.count++;
-    else { this.candidate = target; this.count = 1; }
-    if (this.count >= this.confirmFrames) this.stable = this.candidate;
+    if (target !== this.candidate) { this.candidate = target; this.since = now; }
+    if (now - this.since >= this.confirmMs) this.stable = this.candidate;
     return this.stable;
   }
 
   reset(): void {
-    this.ema = null; this.candidate = null; this.count = 0; this.stable = null;
+    this.ema = null; this.candidate = null; this.since = 0; this.stable = null;
   }
 }
 

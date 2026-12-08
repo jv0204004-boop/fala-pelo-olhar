@@ -1,36 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { BlinkDetector, CENTER, GazeSmoother, classify, train } from '../src/gaze';
+import { BlinkDetector, CENTER, GazeSmoother, classify, headWarning, invert, train, trim } from '../src/gaze';
 import { normalize } from '../src/settings';
 
-// Gera amostras simuladas: cada canto desloca os sinais numa direção, com ruído.
 function rng(seed: number) {
   return () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
 }
 const MEANS = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]];
-function sample(k: number, r: () => number, noise = 0.25): number[] {
+
+/**
+ * Amostras simuladas parecidas com as de um celular: o sinal vertical é fraco e o
+ * movimento da cabeça soma o mesmo ruído na íris e na direção do MediaPipe
+ * (sinais correlacionados).
+ */
+function sample(k: number, r: () => number, noise = 1): number[] {
   const [h, v] = MEANS[k];
-  return [0.5 + 0.1 * h + 0.1 * noise * r(), 0.5 + 0.05 * v + 0.05 * noise * r(), h + noise * r(), v + noise * r(), 0.02 * r(), 0.02 * r(), 0.5, 0.5];
+  const headX = 0.03 * noise * r();
+  const headY = 0.03 * noise * r();
+  return [
+    0.5 + 0.06 * h + headX + 0.01 * noise * r(),
+    0.02 * v + headY + 0.004 * noise * r(),
+    0.3 - 0.01 * v + 0.003 * noise * r(),
+    0.6 * h + 10 * headX + 0.08 * noise * r(),
+    0.3 * v + 10 * headY + 0.08 * noise * r(),
+    headX * 2, headY * 2, 0.5 + headX, 0.5 + headY,
+  ];
+}
+
+function accuracy(seed: number): number {
+  const r = rng(seed);
+  const model = train(MEANS.map((_, k) => Array.from({ length: 75 }, () => sample(k, r))));
+  let hits = 0;
+  for (let t = 0; t < 200; t++) if (classify(model, sample(t % 4, r)) === t % 4) hits++;
+  return hits / 200;
 }
 
 describe('calibração do olhar', () => {
-  const r = rng(7);
-  const model = train(MEANS.map((_, k) => Array.from({ length: 40 }, () => sample(k, r))));
-
-  it('acerta pelo menos 18 de 20 cantos simulados', () => {
-    let hits = 0;
-    for (let t = 0; t < 20; t++) {
-      const k = t % 4;
-      if (classify(model, sample(k, r)) === k) hits++;
-    }
-    expect(hits).toBeGreaterThanOrEqual(18);
+  it('acerta pelo menos 90% dos cantos com ruído de cabeça', () => {
+    for (const seed of [3, 7, 11, 19]) expect(accuracy(seed)).toBeGreaterThanOrEqual(0.9);
   });
 
   it('reconhece o centro como descanso', () => {
-    expect(classify(model, sample(CENTER, r, 0.05))).toBe(CENTER);
+    const r = rng(5);
+    const model = train(MEANS.map((_, k) => Array.from({ length: 50 }, () => sample(k, r))));
+    expect(classify(model, sample(CENTER, r, 0.1))).toBe(CENTER);
   });
 
   it('olhar muito fora da tela fica sem alvo', () => {
-    expect(classify(model, [5, 5, 20, 20, 3, 3, 0.9, 0.9])).toBeNull();
+    const r = rng(5);
+    const model = train(MEANS.map((_, k) => Array.from({ length: 50 }, () => sample(k, r))));
+    expect(classify(model, [2, 2, 2, 20, 20, 3, 3, 0.9, 0.9])).toBeNull();
   });
 
   it('recusa calibração sem amostras suficientes', () => {
@@ -38,30 +56,64 @@ describe('calibração do olhar', () => {
   });
 
   it('o modelo sobrevive a guardar e ler', () => {
+    const r = rng(9);
+    const model = train(MEANS.map((_, k) => Array.from({ length: 30 }, () => sample(k, r))), { x: 0.5, y: 0.5, w: 0.3 });
     const back = normalize(JSON.parse(JSON.stringify({ gazeModel: model }))).gazeModel;
     expect(back).toEqual(model);
+  });
+
+  it('calibração antiga, em outro formato, é descartada', () => {
+    const old = { centroids: [[1], [2], [3], [4], [5]], scale: [1], maxDist: 3 };
+    expect(normalize({ gazeModel: old }).gazeModel).toBeNull();
+  });
+
+  it('inverte matrizes', () => {
+    const m = [[4, 1, 0], [1, 3, 1], [0, 1, 2]];
+    const inv = invert(m);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const v = m[i].reduce((a, x, k) => a + x * inv[k][j], 0);
+      expect(v).toBeCloseTo(i === j ? 1 : 0, 9);
+    }
+  });
+
+  it('descarta amostras de quando a pessoa desviou o olhar', () => {
+    const rows = [...Array.from({ length: 20 }, () => [1, 1]), [50, -40], [30, 30]];
+    expect(trim(rows).some((r) => r[0] > 10)).toBe(false);
+  });
+});
+
+describe('posição da cabeça', () => {
+  const ref = { x: 0.5, y: 0.5, w: 0.3 };
+  it('sem aviso na posição da calibração', () => {
+    expect(headWarning(ref, { x: 0.52, y: 0.49, w: 0.31 })).toBe('');
+  });
+  it('avisa quando o rosto fica longe, perto ou deslocado', () => {
+    expect(headWarning(ref, { x: 0.5, y: 0.5, w: 0.2 })).toMatch(/Aproxime/);
+    expect(headWarning(ref, { x: 0.5, y: 0.5, w: 0.45 })).toMatch(/Afaste/);
+    expect(headWarning(ref, { x: 0.65, y: 0.5, w: 0.3 })).toMatch(/posição/);
   });
 });
 
 describe('suavização', () => {
-  it('só troca de alvo depois de três quadros iguais', () => {
-    const s = new GazeSmoother(0.4, 3);
-    expect(s.push(1)).toBeNull();
-    expect(s.push(1)).toBeNull();
-    expect(s.push(1)).toBe(1);
-    expect(s.push(2)).toBe(1);
-    expect(s.push(CENTER)).toBe(1);
-    s.push(CENTER); s.push(CENTER);
-    expect(s.push(CENTER)).toBeNull();
+  it('só troca de alvo depois de 180 ms no mesmo canto', () => {
+    const s = new GazeSmoother(0.4, 180);
+    expect(s.push(1, 0)).toBeNull();
+    expect(s.push(1, 100)).toBeNull();
+    expect(s.push(1, 200)).toBe(1);
+    expect(s.push(2, 230)).toBe(1); // tremida rápida não muda o alvo
+    expect(s.push(1, 260)).toBe(1);
+    s.push(CENTER, 300);
+    expect(s.push(CENTER, 400)).toBe(1);
+    expect(s.push(CENTER, 500)).toBeNull();
   });
 });
 
 describe('piscada longa', () => {
-  it('piscadas normais não acionam', () => {
+  it('piscadas normais não acionam em cinco minutos', () => {
     const b = new BlinkDetector(800);
     let fired = 0;
     for (let t = 0; t < 5 * 60_000; t += 33) {
-      const closed = t % 4000 < 250; // piscada de 250 ms a cada 4 s
+      const closed = t % 4000 < 250;
       if (b.update(closed ? 0.9 : 0.05, t).long) fired++;
     }
     expect(fired).toBe(0);

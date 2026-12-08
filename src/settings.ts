@@ -108,7 +108,11 @@ function validModel(m: unknown): Model | null {
   const o = m as Model;
   const okArr = (a: unknown): a is number[] => Array.isArray(a) && a.every((x) => typeof x === 'number' && Number.isFinite(x));
   if (!Array.isArray(o.centroids) || o.centroids.length !== 5 || !o.centroids.every(okArr)) return null;
-  if (!okArr(o.scale) || o.scale.length !== o.centroids[0].length) return null;
-  const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 3;
-  return { centroids: o.centroids, scale: o.scale, maxDist };
+  const dim = o.centroids[0].length;
+  if (!o.centroids.every((c) => c.length === dim)) return null;
+  if (!Array.isArray(o.inv) || o.inv.length !== dim || !o.inv.every((r) => okArr(r) && r.length === dim)) return null;
+  const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 4;
+  const h = o.head;
+  const head = h && [h.x, h.y, h.w].every((x) => typeof x === 'number' && Number.isFinite(x)) ? { x: h.x, y: h.y, w: h.w } : undefined;
+  return { centroids: o.centroids, inv: o.inv, maxDist, head };
 }

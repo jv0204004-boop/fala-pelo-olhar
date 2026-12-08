@@ -51,3 +51,18 @@ npm run build    # gera a pasta dist/ para publicar em qualquer hospedagem https
 - `src/main.ts`: interface, entradas e ajustes.
 
 O modelo `face_landmarker.task` vem do Google MediaPipe (licença Apache 2.0).
+
+## Se a voz não sair
+
+- Aumente o **volume de mídia** do celular (não o da campainha). No iPhone, confira também a chave de silencioso.
+- Em **Ajustes > Voz**, toque em **Testar voz**. A mensagem abaixo do botão diz se a voz começou ou por que falhou.
+- Se aparecer "Nenhuma voz em português", instale uma: no Android, em Configurações > Sistema > Idiomas >
+  Saída de conversão de texto em voz, baixe o português (Brasil) no mecanismo do Google; no iPhone, em
+  Ajustes > Acessibilidade > Conteúdo Falado > Vozes > Português.
+
+## Para o olhar ficar mais preciso
+
+- Celular firme num suporte, na altura dos olhos, sem tremer. Segurar na mão estraga a calibração.
+- Luz de frente para o rosto; evite janela atrás da pessoa.
+- Calibre de novo sempre que o celular ou a pessoa mudar de lugar, ou quando o app avisar.
+- Se o teste der menos de 18 de 20, aumente o tempo de escolha em Ajustes ou use a varredura com piscada longa.

@@ -1,10 +1,11 @@
 // Câmera frontal + MediaPipe Face Landmarker. O vídeo é processado só no aparelho.
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import { blendshapeMap, blinkScore, features } from './gaze';
+import { Head, blendshapeMap, blinkScore, features, headOf } from './gaze';
 
 export interface Frame {
   face: boolean;
   features: number[] | null;
+  head: Head | null;
   blink: number;
   now: number;
 }
@@ -69,9 +70,9 @@ export class Camera {
       if (lm && lm.length >= 478) {
         const bs = blendshapeMap(r.faceBlendshapes?.[0]?.categories);
         const m = r.facialTransformationMatrixes?.[0]?.data;
-        this.onFrame({ face: true, features: features(lm, bs, m ? Array.from(m) : undefined), blink: blinkScore(bs), now });
+        this.onFrame({ face: true, features: features(lm, bs, m ? Array.from(m) : undefined), head: headOf(lm), blink: blinkScore(bs), now });
       } else {
-        this.onFrame({ face: false, features: null, blink: 0, now });
+        this.onFrame({ face: false, features: null, head: null, blink: 0, now });
       }
     }
     this.raf = requestAnimationFrame(this.loop);

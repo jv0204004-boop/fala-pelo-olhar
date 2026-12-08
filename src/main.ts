@@ -3,9 +3,9 @@ import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, b
 import { DwellTimer } from './dwell';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings } from './settings';
-import { onVoicesReady, ptVoices, speak } from './speech';
+import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, unlockAudio } from './alarm';
-import { BlinkDetector, CENTER, GazeSmoother, N_CLASSES, classify, train } from './gaze';
+import { BlinkDetector, CENTER, GazeSmoother, Head, N_CLASSES, classify, headWarning, train } from './gaze';
 import type { Camera as CameraT, Frame } from './camera';
 
 {
@@ -130,6 +130,10 @@ import type { Camera as CameraT, Frame } from './camera';
   let lastGaze: number | null = null;
   let faceLostSince = 0;
   let frameHook: ((f: Frame, v: number[] | null) => void) | null = null;
+  const headSum: Head[] = [];
+  let lastHeadCheck = 0;
+  let headMsg = '';
+  const avgOf = (hs: Head[], k: keyof Head) => hs.reduce((a, h) => a + h[k], 0) / hs.length;
 
   function onFrame(f: Frame): void {
     const eye = $('eye');
@@ -143,6 +147,16 @@ import type { Camera as CameraT, Frame } from './camera';
       return;
     }
     if (faceLostSince) { faceLostSince = 0; status(''); }
+    if (f.head) {
+      headSum.push(f.head);
+      if (headSum.length > 15) headSum.shift();
+      if (settings.inputMode === 'gaze' && !calibrating && f.now - lastHeadCheck > 1000) {
+        lastHeadCheck = f.now;
+        const avg = { x: avgOf(headSum, 'x'), y: avgOf(headSum, 'y'), w: avgOf(headSum, 'w') };
+        const warn = headWarning(settings.gazeModel?.head, avg);
+        if (warn !== headMsg) { headMsg = warn; status(warn); }
+      }
+    }
     const b = blink.update(f.blink, f.now);
     eye.style.setProperty('--b', String(b.progress));
     if (b.long && settings.blinkSelect) {
@@ -153,7 +167,7 @@ import type { Camera as CameraT, Frame } from './camera';
     frameHook?.(f, b.closed ? null : v);
     if (b.closed) { gazeTarget = null; return; }
     if (settings.inputMode === 'gaze' && settings.gazeModel) {
-      gazeTarget = smoother.push(classify(settings.gazeModel, v));
+      gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
       lastGaze = gazeTarget;
     }
   }
@@ -202,9 +216,15 @@ import type { Camera as CameraT, Frame } from './camera';
 
   // ---------- Calibração ----------
   let calibrating = false;
-  // Pontos perto dos rótulos de cada canto, e o centro.
-  const CAL_POS: [number, number][] = [[16, 14], [84, 14], [16, 86], [84, 86], [50, 50]];
-  const CAL_ORDER = [CENTER, 0, 1, 3, 2, CENTER, 0, 1, 3, 2];
+  // Cada canto é calibrado em dois lugares (perto do rótulo e no meio do botão),
+  // para valer para o botão inteiro. O centro aparece três vezes.
+  const LABEL_POS: [number, number][] = [[16, 13], [84, 13], [16, 87], [84, 87], [50, 50]];
+  const MID_POS: [number, number][] = [[26, 28], [74, 28], [26, 72], [74, 72], [50, 50]];
+  const CAL_STEPS: [number, [number, number][]][] = [
+    [CENTER, LABEL_POS], [0, LABEL_POS], [1, LABEL_POS], [3, LABEL_POS], [2, LABEL_POS],
+    [CENTER, LABEL_POS], [0, MID_POS], [1, MID_POS], [3, MID_POS], [2, MID_POS],
+    [CENTER, LABEL_POS], [2, LABEL_POS], [3, LABEL_POS], [1, LABEL_POS], [0, LABEL_POS],
+  ];
   async function calibrate(): Promise<void> {
     if (!(await ensureCamera())) return;
     closeSettings();
@@ -214,14 +234,15 @@ import type { Camera as CameraT, Frame } from './camera';
     const samples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
     let cancelled = false;
     $('calCancel').onclick = () => { cancelled = true; };
-    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Leva cerca de 25 segundos.';
+    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Leva cerca de 35 segundos.';
+    const heads: Head[] = [];
     msg.className = '';
     dot.style.left = '50%'; dot.style.top = '50%';
     speak('Olhe para o ponto amarelo.', settings.voiceURI);
     await wait(2500);
-    for (const k of CAL_ORDER) {
+    for (const [k, pos] of CAL_STEPS) {
       if (cancelled) break;
-      const [x, y] = CAL_POS[k];
+      const [x, y] = pos[k];
       dot.style.left = `${x}%`; dot.style.top = `${y}%`;
       dot.classList.remove('collect');
       msg.textContent = '';
@@ -230,9 +251,14 @@ import type { Camera as CameraT, Frame } from './camera';
       let got = 0;
       const t0 = performance.now();
       await new Promise<void>((res) => {
-        frameHook = (_f, v) => {
-          if (v) { samples[k].push([...v]); got++; }
-          if (cancelled || got >= 30 || performance.now() - t0 > 6000) { frameHook = null; res(); }
+        const finish = () => { frameHook = null; clearInterval(guard); res(); };
+        // Garante o fim mesmo se a câmera parar de mandar quadros.
+        const guard = window.setInterval(() => {
+          if (cancelled || performance.now() - t0 > 6500) finish();
+        }, 200);
+        frameHook = (f, v) => {
+          if (v) { samples[k].push([...v]); got++; if (f.head) heads.push(f.head); }
+          if (cancelled || got >= 25 || performance.now() - t0 > 6000) finish();
         };
       });
     }
@@ -241,7 +267,8 @@ import type { Camera as CameraT, Frame } from './camera';
     calibrating = false;
     if (cancelled) return status('Calibração cancelada.');
     try {
-      settings.gazeModel = train(samples);
+      const head = heads.length ? { x: avgOf(heads, 'x'), y: avgOf(heads, 'y'), w: avgOf(heads, 'w') } : undefined;
+      settings.gazeModel = train(samples, head);
       settings.inputMode = 'gaze';
       saveSettings(store, settings);
       smoother.reset();
@@ -405,12 +432,20 @@ import type { Camera as CameraT, Frame } from './camera';
   }
   onVoicesReady(() => {
     if ($('settings').classList.contains('show')) fillVoices();
-    if (started && !ptVoices().length) status('Sem voz em português neste aparelho. Veja em Ajustes.');
+    const noVoice = 'Sem voz em português neste aparelho. Veja em Ajustes.';
+    if (started && !ptVoices().length && 'speechSynthesis' in window && speechSynthesis.getVoices().length) status(noVoice);
+    else if ($('status').textContent === noVoice && ptVoices().length) status('');
   });
 
   $('testVoice').addEventListener('click', () => {
     readForm();
-    speak('Olá. Esta é a minha voz.', settings.voiceURI);
+    $('voiceInfo').textContent = 'Testando…';
+    unlockSpeech(settings.voiceURI, 'Olá. Esta é a minha voz.');
+  });
+  onSpeechReport((msg, ok) => {
+    if (ok) { if ($('voiceInfo').textContent === 'Testando…') $('voiceInfo').textContent = 'A voz começou a falar.'; return; }
+    status(msg);
+    $('voiceInfo').textContent = msg;
   });
   $('camBtn').addEventListener('click', async () => {
     if (camera?.running) stopCamera(); else await ensureCamera();
@@ -425,18 +460,27 @@ import type { Camera as CameraT, Frame } from './camera';
   // ---------- Início ----------
   $('startBtn').addEventListener('click', async () => {
     unlockAudio();
-    if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    unlockSpeech(settings.voiceURI);
     try { await document.documentElement.requestFullscreen?.(); } catch { /* opcional */ }
     try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
     $('startOverlay').classList.remove('show');
     started = true;
     applyMode();
     if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) void ensureCamera();
-    if (!ptVoices().length) status('Sem voz em português neste aparelho. Veja em Ajustes.');
   });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && started) {
       try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
+    }
+  });
+
+  // Girar o celular muda a imagem da câmera: a calibração deixa de valer.
+  let lastPortrait = innerHeight >= innerWidth;
+  window.addEventListener('resize', () => {
+    const portrait = innerHeight >= innerWidth;
+    if (portrait !== lastPortrait) {
+      lastPortrait = portrait;
+      if (settings.inputMode === 'gaze' && settings.gazeModel) status('A tela girou. Volte à posição anterior ou calibre de novo.');
     }
   });
 
