@@ -2,22 +2,22 @@
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
 
-export type CategoryId = 'necessidades' | 'conforto' | 'pessoas';
+export type CategoryId = 'conversa' | 'necessidades' | 'temperatura';
 
 export type Phrases = Record<CategoryId, [string, string, string]>;
 
 export const CATEGORY_LABELS: Record<CategoryId, string> = {
+  conversa: 'Conversa',
   necessidades: 'Necessidades',
-  conforto: 'Conforto',
-  pessoas: 'Pessoas',
+  temperatura: 'Frio e calor',
 };
 
-export const CATEGORIES: CategoryId[] = ['necessidades', 'conforto', 'pessoas'];
+export const CATEGORIES: CategoryId[] = ['conversa', 'necessidades', 'temperatura'];
 
 export const DEFAULT_PHRASES: Phrases = {
+  conversa: ['Oi.', 'Estou bem, e você?', 'Obrigado.'],
   necessidades: ['Estou com sede.', 'Estou com fome.', 'Preciso ir ao banheiro.'],
-  conforto: ['Estou com dor.', 'Quero mudar de posição.', 'Estou com frio.'],
-  pessoas: ['Quero companhia.', 'Quero descansar.', 'Obrigado.'],
+  temperatura: ['Estou com frio.', 'Está frio.', 'Está calor.'],
 };
 
 export const LETTER_GROUPS: string[][] = [

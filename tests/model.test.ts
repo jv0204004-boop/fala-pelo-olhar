@@ -19,7 +19,7 @@ function pressAll(corners: number[], start = initialState()) {
 describe('telas', () => {
   it('toda tela tem quatro botões com rótulo', () => {
     const screens: AppState['screen'][] = [
-      { name: 'home' }, { name: 'phrases' }, { name: 'category', cat: 'conforto' }, { name: 'write' },
+      { name: 'home' }, { name: 'phrases' }, { name: 'category', cat: 'temperatura' }, { name: 'write' },
       { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'more' },
       { name: 'yesno' }, { name: 'call' },
     ];
@@ -35,10 +35,21 @@ describe('telas', () => {
     expect(buttonsFor({ ...initialState(), screen: { name: 'yesno' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
   });
 
-  it('fala uma frase de Necessidades', () => {
-    const r = pressAll([0, 0, 0]);
-    expect(r.effects).toEqual([{ type: 'speak', text: 'Estou com sede.' }]);
-    expect(r.state.lastSpoken).toBe('Estou com sede.');
+  it('fala as frases prontas pedidas', () => {
+    const said = (path: number[]) => (pressAll(path).effects[0] as { text: string }).text;
+    expect(said([0, 0, 0])).toBe('Oi.');
+    expect(said([0, 0, 1])).toBe('Estou bem, e você?');
+    expect(said([0, 0, 2])).toBe('Obrigado.');
+    expect(said([0, 1, 0])).toBe('Estou com sede.');
+    expect(said([0, 1, 1])).toBe('Estou com fome.');
+    expect(said([0, 1, 2])).toBe('Preciso ir ao banheiro.');
+    expect(said([0, 2, 0])).toBe('Estou com frio.');
+    expect(said([0, 2, 1])).toBe('Está frio.');
+    expect(said([0, 2, 2])).toBe('Está calor.');
+  });
+
+  it('frase escolhida fica escrita no centro', () => {
+    expect(pressAll([0, 1, 0]).state.lastSpoken).toBe('Estou com sede.');
   });
 
   it('Sim ou não fala as três respostas', () => {

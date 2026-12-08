@@ -52,11 +52,11 @@ describe('varredura', () => {
 
 describe('ajustes', () => {
   it('valores inválidos voltam ao padrão ou ao limite', () => {
-    const s = normalize({ dwellMs: 50, scanMs: 'x', inputMode: 'foo', phrases: { conforto: ['', 'Coceira', 3] } });
+    const s = normalize({ dwellMs: 50, scanMs: 'x', inputMode: 'foo', phrases: { temperatura: ['', 'Coceira', 3] } });
     expect(s.dwellMs).toBe(500);
     expect(s.scanMs).toBe(DEFAULT_SETTINGS.scanMs);
     expect(s.inputMode).toBe('mouse');
-    expect(s.phrases.conforto).toEqual(['Estou com dor.', 'Coceira', 'Estou com frio.']);
+    expect(s.phrases.temperatura).toEqual(['Estou com frio.', 'Coceira', 'Está calor.']);
   });
   it('guarda e lê de volta', () => {
     const mem = new Map<string, string>();

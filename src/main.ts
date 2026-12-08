@@ -32,7 +32,7 @@ import type { Camera, Frame } from './camera';
       el.setAttribute('aria-label', b.label || 'vazio');
     });
     const writing = ['write', 'group', 'trio', 'menu', 'more'].includes(s);
-    $('title').textContent = test ? 'Teste de precisão' : SCREEN_TITLES[s];
+    $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? `Frases · ${CATEGORY_LABELS[state.screen.cat]}` : SCREEN_TITLES[s];
     const text = $('text');
     text.classList.toggle('typing', writing && !test);
     if (test) text.textContent = `Alvo ${test.trial} de ${test.total} · ${test.hits} acertos`;
