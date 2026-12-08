@@ -3,7 +3,7 @@ import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, b
 import { DwellTimer } from './dwell';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { ScanCycler } from './scan';
-import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings } from './settings';
+import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
@@ -210,7 +210,13 @@ import type { Camera, Frame } from './camera';
       if (settings.inputMode === 'gaze' && !calibrating && f.now - lastHeadCheck > 1000) {
         lastHeadCheck = f.now;
         const avg = { x: avgOf(headSum, 'x'), y: avgOf(headSum, 'y'), w: avgOf(headSum, 'w') };
-        const warn = headWarning(settings.gazeModel?.head, avg);
+        let warn = headWarning(settings.gazeModel?.head, avg);
+        // Muitos saltos na íris com a cabeça parada: quase sempre reflexo nos óculos ou pouca luz.
+        if (!warn && smoother.jitter > 0.25) {
+          warn = settings.glasses
+            ? 'Reflexo nos óculos? Incline o celular um pouco ou mude a luz de lugar.'
+            : 'Imagem tremida: coloque mais luz de frente para o rosto.';
+        }
         if (warn !== headMsg) { headMsg = warn; status(warn); }
       }
     }
@@ -272,7 +278,7 @@ import type { Camera, Frame } from './camera';
     $('camBtn').textContent = camera?.running ? 'Desligar câmera' : 'Ligar câmera';
     const base = !window.isSecureContext
       ? 'A câmera só funciona quando o app é aberto por um endereço https.'
-      : settings.gazeModel ? 'Olhar calibrado neste aparelho.' : 'Olhar ainda não calibrado.';
+      : (settings.gazeModel ? 'Olhar calibrado' : 'Olhar ainda não calibrado') + (settings.glasses ? ' (com óculos).' : ' (sem óculos).');
     const diag = camera?.running
       ? ` Câmera: ${camera.fps} quadros/s, ${camera.delegate === 'GPU' ? 'placa de vídeo' : 'processador'}${camera.errors ? `, ${camera.errors} erros (${camera.lastError.slice(0, 80)})` : ''}.`
       : '';
@@ -353,8 +359,8 @@ import type { Camera, Frame } from './camera';
 
   async function calibrate(): Promise<void> {
     if (!(await ensureCamera())) return;
-    closeSettings();
     calibrating = true;
+    closeSettings();
     const ov = $('calib'), dot = $('dot'), msg = $('calMsg');
     ov.classList.add('show');
     const classSamples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
@@ -364,7 +370,8 @@ import type { Camera, Frame } from './camera';
     const isCancelled = () => cancelled;
     $('calCancel').onclick = () => { cancelled = true; };
     msg.className = '';
-    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Cada ponto mostra um ✓ quando for captado.';
+    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Cada ponto mostra um ✓ quando for captado.'
+      + (settings.glasses ? ' De óculos: confira se não há reflexo de luz nas lentes.' : '');
     dot.className = ''; dot.textContent = '';
     dot.style.left = '50%'; dot.style.top = '50%';
     speak('Olhe para o ponto amarelo.', settings.voiceURI);
@@ -470,7 +477,7 @@ import type { Camera, Frame } from './camera';
     ov.classList.remove('show');
     calibrating = false;
 
-    settings.gazeModel = model;
+    settings = storeModel(settings, model);
     settings.inputMode = 'gaze';
     saveSettings(store, settings);
     smoother.reset();
@@ -558,6 +565,8 @@ import type { Camera, Frame } from './camera';
     duo.reset(duoItems(settings.phrases));
     applyMode();
     render();
+    // Trocou para um perfil (com ou sem óculos) ainda sem calibração: calibra agora.
+    if (started && settings.inputMode === 'gaze' && !settings.gazeModel && !calibrating) void calibrate();
   }
   $('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
   $('gear').addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -569,6 +578,7 @@ import type { Camera, Frame } from './camera';
     (f.querySelector(`input[name=mode][value=${settings.inputMode}]`) as HTMLInputElement).checked = true;
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
+    document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
     $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
     syncSpeed();
@@ -596,6 +606,8 @@ import type { Camera, Frame } from './camera';
     updateCamUi();
   }
   function readForm(): void {
+    const g = document.querySelector<HTMLInputElement>('input[name=glasses]:checked');
+    if (g && (g.value === 'com') !== settings.glasses) settings = setGlasses(settings, g.value === 'com');
     const f = $<HTMLFormElement>('setForm');
     const mode = (f.querySelector('input[name=mode]:checked') as HTMLInputElement | null)?.value;
     const phrases = structuredClone(settings.phrases);
@@ -670,7 +682,7 @@ import type { Camera, Frame } from './camera';
   $('calBtn').addEventListener('click', () => { readForm(); void calibrate(); });
   $('testBtn').addEventListener('click', () => { readForm(); void startTest(); });
   $('resetBtn').addEventListener('click', () => {
-    settings = normalize({ ...DEFAULT_SETTINGS, gazeModel: settings.gazeModel });
+    settings = normalize({ ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels });
     fillForm();
   });
 

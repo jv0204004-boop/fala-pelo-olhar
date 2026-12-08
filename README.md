@@ -85,6 +85,17 @@ O modelo `face_landmarker.task` vem do Google MediaPipe (licença Apache 2.0).
   Saída de conversão de texto em voz, baixe o português (Brasil) no mecanismo do Google; no iPhone, em
   Ajustes > Acessibilidade > Conteúdo Falado > Vozes > Português.
 
+## Pessoa de óculos
+
+- Em Ajustes > Óculos, escolha **Com óculos**. Essa opção tem a sua própria calibração, separada da sem
+  óculos. Ao trocar, o app usa a calibração certa ou calibra na hora.
+- Calibre sempre com os mesmos óculos que ela vai usar. Lentes de grau mudam um pouco a posição dos olhos
+  na imagem, e a calibração com óculos já leva isso em conta.
+- Reflexo nas lentes é o maior problema: incline o celular um pouco para cima ou para baixo, tire lâmpadas
+  e janelas da frente das lentes e diminua o brilho da tela à noite. Lentes antirreflexo ajudam.
+- O app corta os saltos de um quadro causados por reflexo e avisa na tela quando a imagem treme demais.
+- Se ainda assim errar muito, use a Tela **Esquerda e direita**, que só depende do olhar na horizontal.
+
 ## Para o olhar ficar mais preciso
 
 - Celular firme num suporte, na altura dos olhos, sem tremer. Segurar na mão estraga a calibração.

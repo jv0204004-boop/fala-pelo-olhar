@@ -215,18 +215,49 @@ export function headWarning(ref: Head | undefined, now: Head): string {
   return '';
 }
 
-/** Suaviza o sinal e só troca de alvo depois de o olhar ficar no mesmo canto por um tempo. */
+const median = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * Suaviza o sinal e só troca de alvo depois de o olhar ficar no mesmo canto por um tempo.
+ * Antes da média, uma mediana dos últimos quadros corta saltos de um quadro só, como os
+ * causados por reflexo de luz nas lentes dos óculos.
+ */
 export class GazeSmoother {
   private ema: number[] | null = null;
+  private recent: number[][] = [];
+  private spikes: boolean[] = [];
   private candidate: number | null = null;
   private since = 0;
   private stable: number | null = null;
 
-  constructor(private alpha = 0.35, private confirmMs = 180) {}
+  constructor(private alpha = 0.35, private confirmMs = 180, private window = 5) {}
 
   smooth(v: number[]): number[] {
-    this.ema = this.ema ? this.ema.map((e, i) => e + this.alpha * (v[i] - e)) : [...v];
+    this.recent.push(v);
+    if (this.recent.length > this.window) this.recent.shift();
+    const med = v.map((_, i) => median(this.recent.map((r) => r[i])));
+    // Salto: a íris pulou muito em relação à mediana (só conta com janela cheia).
+    if (this.recent.length === this.window) {
+      const dev = (i: number) => {
+        const col = this.recent.map((r) => r[i]);
+        const mad = median(col.map((x) => Math.abs(x - med[i])));
+        return Math.abs(v[i] - med[i]) > Math.max(6 * mad, 0.02);
+      };
+      this.spikes.push(dev(0) || dev(1));
+      if (this.spikes.length > 90) this.spikes.shift();
+    }
+    this.ema = this.ema ? this.ema.map((e, i) => e + this.alpha * (med[i] - e)) : [...med];
     return this.ema;
+  }
+
+  /** Fração recente de quadros com salto (0 a 1). Alta indica reflexo ou imagem ruim. */
+  get jitter(): number {
+    if (this.spikes.length < 60) return 0;
+    return this.spikes.filter(Boolean).length / this.spikes.length;
   }
 
   /** Recebe a classe bruta do quadro e devolve o canto estável (null = centro ou nenhum). */
@@ -238,7 +269,7 @@ export class GazeSmoother {
   }
 
   reset(): void {
-    this.ema = null; this.candidate = null; this.since = 0; this.stable = null;
+    this.ema = null; this.recent = []; this.spikes = []; this.candidate = null; this.since = 0; this.stable = null;
   }
 }
 

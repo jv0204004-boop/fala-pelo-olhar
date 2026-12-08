@@ -85,3 +85,27 @@ describe('ajustes', () => {
     expect(loadSettings(store)).toEqual(normalize({}));
   });
 });
+
+describe('perfis com e sem óculos', async () => {
+  const { setGlasses, storeModel } = await import('../src/settings');
+  const fake = (n: number) => ({ centroids: [[n], [n], [n], [n], [n]], inv: [[1]], maxDist: 4 });
+
+  it('cada perfil guarda a sua calibração', () => {
+    let s = normalize({});
+    s = storeModel(s, fake(1));
+    s = setGlasses(s, true);
+    expect(s.gazeModel).toBeNull();
+    s = storeModel(s, fake(2));
+    expect(setGlasses(s, false).gazeModel?.centroids[0][0]).toBe(1);
+    expect(setGlasses(s, true).gazeModel?.centroids[0][0]).toBe(2);
+    const back = normalize(JSON.parse(JSON.stringify(s)));
+    expect(back.glasses).toBe(true);
+    expect(back.gazeModel?.centroids[0][0]).toBe(2);
+  });
+
+  it('a calibração de antes dos perfis não se perde', () => {
+    const s = normalize({ gazeModel: fake(7) });
+    expect(s.gazeModels.sem?.centroids[0][0]).toBe(7);
+    expect(s.gazeModel?.centroids[0][0]).toBe(7);
+  });
+});

@@ -152,3 +152,23 @@ describe('verificação de cada ponto da calibração', () => {
     expect(pointAccuracy(model, Array.from({ length: 20 }, () => sample(3, r)), 3)).toBeGreaterThan(0.9);
   });
 });
+
+describe('óculos', () => {
+  it('um salto de um quadro (reflexo) quase não mexe no sinal', () => {
+    const s = new GazeSmoother(1, 0); // sem média, para ver só a mediana
+    let out: number[] = [];
+    for (let i = 0; i < 6; i++) out = s.smooth([0.5, 0, 0]);
+    out = s.smooth([0.9, 0.3, 0]); // reflexo
+    expect(out[0]).toBeCloseTo(0.5, 5);
+    expect(out[1]).toBeCloseTo(0, 5);
+  });
+
+  it('muitos saltos indicam reflexo', () => {
+    const s = new GazeSmoother();
+    for (let i = 0; i < 120; i++) s.smooth(i % 3 === 0 ? [0.9, 0.3, 0] : [0.5, 0, 0]);
+    expect(s.jitter).toBeGreaterThan(0.25);
+    const calm = new GazeSmoother();
+    for (let i = 0; i < 120; i++) calm.smooth([0.5 + (i % 2) * 0.001, 0, 0]);
+    expect(calm.jitter).toBe(0);
+  });
+});
