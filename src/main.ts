@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSet
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
-import { Camera, Frame } from './camera';
+import type { Camera, Frame } from './camera';
 
 {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -175,7 +175,19 @@ import { Camera, Frame } from './camera';
   async function ensureCamera(): Promise<boolean> {
     if (camera?.running) return true;
     try {
-      camera ??= new Camera($<HTMLVideoElement>('video'), onFrame);
+      if (!camera) {
+        let mod: typeof import('./camera');
+        try {
+          mod = await import('./camera');
+        } catch {
+          // Arquivo antigo depois de uma atualização: recarrega a página uma vez.
+          let tried = '1';
+          try { tried = sessionStorage.getItem('olhar.reload') ?? ''; sessionStorage.setItem('olhar.reload', '1'); } catch { /* sem armazenamento */ }
+          if (!tried) location.reload();
+          throw new Error('não foi possível carregar o leitor de rosto. Feche e abra o app de novo.');
+        }
+        camera = new mod.Camera($<HTMLVideoElement>('video'), onFrame);
+      }
       await camera.start((m) => { status(m); $('camInfo').textContent = m; });
       $('eye').classList.add('on');
       updateCamUi();
@@ -572,14 +584,16 @@ import { Camera, Frame } from './camera';
   });
 
   // ---------- Início ----------
-  $('startBtn').addEventListener('click', async () => {
-    unlockAudio();
-    unlockSpeech(settings.voiceURI);
-    try { await document.documentElement.requestFullscreen?.(); } catch { /* opcional */ }
-    try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
+  $('startBtn').addEventListener('click', () => {
+    // Entra primeiro; o resto é opcional e não pode travar a entrada.
     $('startOverlay').classList.remove('show');
     started = true;
-    applyMode();
+    const safe = (fn: () => unknown) => { try { const r = fn(); if (r instanceof Promise) r.catch(() => {}); } catch { /* opcional */ } };
+    safe(unlockAudio);
+    safe(() => unlockSpeech(settings.voiceURI));
+    safe(() => document.documentElement.requestFullscreen?.());
+    safe(() => (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'));
+    safe(applyMode);
     if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) void ensureCamera();
   });
   document.addEventListener('visibilitychange', async () => {

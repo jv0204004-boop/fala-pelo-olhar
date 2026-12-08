@@ -35,6 +35,7 @@
     <p class="warn">Protótipo para testes acompanhados. Não substitui outro meio de pedir ajuda.</p>
     <button id="startBtn" class="primary" type="button">Começar</button>
     <p class="small">O cuidador toca em Começar para liberar o som e a voz.</p>
+    <p class="warn" id="startErr" role="alert"></p>
   </div>
 </div>
 
@@ -92,6 +93,27 @@
   <button type="button" id="calCancel">Cancelar</button>
 </div>
 
+<script>
+  // Mostra erros na tela, para o cuidador conseguir contar o que aconteceu.
+  (function () {
+    function show(msg) {
+      var el = document.getElementById('status');
+      if (el) el.textContent = 'Erro: ' + msg;
+      var f = document.getElementById('startErr');
+      if (f) f.textContent = 'Erro ao carregar: ' + msg;
+    }
+    addEventListener('error', function (e) { show(e.message || 'desconhecido'); });
+    addEventListener('unhandledrejection', function (e) { show((e.reason && e.reason.message) || String(e.reason)); });
+    document.getElementById('startBtn').addEventListener('click', function () {
+      setTimeout(function () {
+        if (document.getElementById('startOverlay').classList.contains('show')) {
+          var f = document.getElementById('startErr');
+          if (f && !f.textContent) f.textContent = 'O app não terminou de carregar. Feche a aba e abra o link de novo.';
+        }
+      }, 1200);
+    });
+  })();
+</script>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
