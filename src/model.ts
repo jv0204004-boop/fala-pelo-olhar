@@ -1,4 +1,6 @@
 // Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
+import { complete, lastToken, suggest } from './words';
+
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
 
@@ -34,7 +36,7 @@ export type Screen =
   | { name: 'group'; group: number }
   | { name: 'trio'; group: number; trio: number }
   | { name: 'menu' }
-  | { name: 'more' }
+  | { name: 'spoken' }
   | { name: 'yesno' }
   | { name: 'call' };
 
@@ -53,6 +55,7 @@ export type Action =
   | { type: 'erase' }
   | { type: 'clear' }
   | { type: 'speakText' }
+  | { type: 'complete'; word: string }
   | { type: 'call' }
   | { type: 'stopCall' };
 
@@ -117,19 +120,24 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         ...[...LETTER_GROUPS[s.group][s.trio]].map((letter) => ({ label: letter, action: { type: 'letter', letter } as Action })),
         back({ name: 'group', group: s.group }),
       ] as [Button, Button, Button, Button];
-    case 'menu':
+    case 'menu': {
+      // A palavra sugerida ocupa o lugar do Espaço: escolher completa a palavra e já põe o espaço.
+      const word = suggest(lastToken(state.text));
       return [
-        { label: 'Espaço', action: { type: 'space' } },
+        word
+          ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
+          : { label: 'Espaço', action: { type: 'space' } },
         { label: 'Apagar', action: { type: 'erase' } },
-        { label: 'Mais', action: go({ name: 'more' }) },
-        back({ name: 'write' }),
-      ];
-    case 'more':
-      return [
         { label: 'Falar', action: { type: 'speakText' }, kind: 'answer' },
-        { label: 'Limpar', action: { type: 'clear' } },
+        { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
+      ];
+    }
+    case 'spoken':
+      return [
+        { label: 'Falar de novo', action: { type: 'speakText' }, kind: 'answer' },
+        { label: 'Apagar tudo', action: { type: 'clear' } },
         { label: 'Início', action: go({ name: 'home' }) },
-        back({ name: 'menu' }),
+        { label: 'Continuar', action: go({ name: 'write' }), kind: 'back' },
       ];
     case 'yesno':
       return [
@@ -161,11 +169,16 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
     case 'erase':
       return { state: { ...state, text: state.text.slice(0, -1) }, effects: [] };
     case 'clear':
-      return { state: { ...state, text: '' }, effects: [] };
+      return { state: { ...state, text: '', screen: { name: 'write' } }, effects: [] };
+    case 'complete':
+      return { state: { ...state, text: complete(state.text, action.word), screen: { name: 'write' } }, effects: [] };
     case 'speakText': {
       const text = state.text.trim();
       if (!text) return { state, effects: [] };
-      return { state: { ...state, lastSpoken: text }, effects: [{ type: 'speak', text: text.toLowerCase() }] };
+      return {
+        state: { ...state, lastSpoken: text, screen: { name: 'spoken' } },
+        effects: [{ type: 'speak', text: text.toLowerCase() }],
+      };
     }
     case 'call':
       return { state: { ...state, screen: { name: 'call' } }, effects: [{ type: 'alarmStart' }] };
@@ -182,7 +195,7 @@ export const SCREEN_TITLES: Record<Screen['name'], string> = {
   group: 'Escrever',
   trio: 'Escrever',
   menu: 'Menu da escrita',
-  more: 'Mais opções',
+  spoken: 'Falado',
   yesno: 'Sim ou não',
   call: 'Chamando',
 };

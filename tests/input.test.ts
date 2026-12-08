@@ -11,14 +11,26 @@ describe('seleção por tempo', () => {
     expect(d.update(2, 1500).selected).toBe(2);
   });
 
-  it('não escolhe de novo sem sair do botão', () => {
+  it('dá tempo de ler antes de começar a encher', () => {
+    const d = new DwellTimer(1000, 600);
+    d.update(1, 0);
+    expect(d.update(1, 500).progress).toBe(0);
+    expect(d.update(1, 1100).progress).toBeCloseTo(0.5);
+    expect(d.update(1, 1600).selected).toBe(1);
+  });
+
+  it('depois de escolher, só escolhe de novo depois de voltar ao centro', () => {
     const d = new DwellTimer(1000);
     d.update(1, 0);
     expect(d.update(1, 1000).selected).toBe(1);
-    expect(d.update(1, 5000).selected).toBeNull();
-    d.update(null, 5100);
-    d.update(1, 5200);
-    expect(d.update(1, 6200).selected).toBe(1);
+    expect(d.update(1, 5000).waitingCenter).toBe(true);
+    // Ir direto para outro canto não basta.
+    d.update(2, 5100);
+    expect(d.update(2, 7000).selected).toBeNull();
+    // Passando pelo centro, volta a valer.
+    d.update(null, 7100);
+    d.update(2, 7200);
+    expect(d.update(2, 8200).selected).toBe(2);
   });
 
   it('mudar de botão recomeça a contagem', () => {
@@ -29,11 +41,14 @@ describe('seleção por tempo', () => {
     expect(d.update(1, 1900).selected).toBe(1);
   });
 
-  it('escolha por outro meio trava até sair', () => {
+  it('escolha por outro meio também espera o centro', () => {
     const d = new DwellTimer(1000);
     d.update(0, 0);
     d.consume();
     expect(d.update(0, 2000).selected).toBeNull();
+    d.update(null, 2100);
+    d.update(0, 2200);
+    expect(d.update(0, 3200).selected).toBe(0);
   });
 });
 

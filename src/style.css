@@ -105,3 +105,11 @@ input[type=text],select{width:100%;font-family:inherit;font-size:16px;padding:10
 .speed input:focus-visible+span{outline:3px solid #f59e0b;outline-offset:2px}
 details{margin-top:14px;border-top:1px solid #cbd5e1;padding-top:8px}
 summary{font-weight:700;min-height:44px;display:flex;align-items:center;cursor:pointer}
+/* Mapa das quatro opções no centro: a pessoa lê daqui, sem acionar nada. */
+#mini{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#mini span{background:#16233a;border-radius:8px;padding:3px 6px;font-size:clamp(12px,2.6vmin,18px);font-weight:700;color:var(--mist);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini span:nth-child(even){text-align:right}
+#mini span.on{background:var(--focus);color:#0E1A2B}
+#center.wait{border-color:var(--focus);animation:waitc 1.2s ease-in-out infinite alternate}
+@keyframes waitc{to{border-color:var(--back)}}

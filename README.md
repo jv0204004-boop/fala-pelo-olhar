@@ -14,6 +14,13 @@ comunicação nem serve como único meio de pedir ajuda: o botão Chamar só toc
 3. A tela inicial já mostra as frases: **Conversa**, **Pedidos**, **Frio e calor** e **Mais**
    (Sim ou não, Escrever e Chamar). Duas escolhas com o olhar falam uma frase, e o app volta ao início.
 
+O centro é o lugar de descanso: ali aparece um mapa pequeno com as quatro opções da tela, para a pessoa
+ler sem acionar nada. Ao olhar para um canto, o botão primeiro só acende (tempo para ler) e depois começa
+a encher. Depois de cada escolha, é preciso voltar o olhar ao centro antes da próxima: a borda do centro
+pisca para lembrar.
+
+Na escrita, o Menu mostra a palavra sugerida (com acento) no lugar do Espaço, e o Falar fica a uma escolha.
+
 Nos Ajustes do cuidador ficam só três coisas à vista: calibrar o olhar, testar a voz e o tempo para
 escolher (Devagar, Normal, Rápido). O resto fica em Opções avançadas.
 

@@ -20,7 +20,7 @@ describe('telas', () => {
   it('toda tela tem quatro botões com rótulo', () => {
     const screens: AppState['screen'][] = [
       { name: 'home' }, { name: 'extras' }, { name: 'category', cat: 'temperatura' }, { name: 'write' },
-      { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'more' },
+      { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'spoken' },
       { name: 'yesno' }, { name: 'call' },
     ];
     for (const screen of screens) {
@@ -75,43 +75,61 @@ describe('telas', () => {
 
 describe('escrita', () => {
   // Escrever: 0 A-I, 1 J-R, 2 S-Ç, 3 Menu. Cada grupo: três trios. Cada trio: três letras.
+  const W = [3, 1]; // Início > Mais > Escrever
   const A = [0, 0, 0];
   const G = [0, 2, 0];
   const U = [2, 0, 2];
+  const X = [2, 1, 2];
+  const Q = [1, 2, 1];
 
-  it('escreve e fala AGUA', () => {
-    const r = pressAll([3, 1, ...A, ...G, ...U, ...A, 3, 2, 0]);
-    expect(r.state.text).toBe('AGUA');
-    expect(r.effects).toEqual([{ type: 'speak', text: 'agua' }]);
-  });
-
-  it('cada letra leva três escolhas e volta para Escrever', () => {
-    const r = pressAll([3, 1, ...A]);
+  it('cada letra leva três escolhas e volta para as letras', () => {
+    const r = pressAll([...W, ...A]);
     expect(r.state.screen.name).toBe('write');
     expect(r.state.text).toBe('A');
   });
 
   it('chega no Ç', () => {
-    expect(pressAll([3, 1, 2, 2, 2]).state.text).toBe('Ç');
+    expect(pressAll([...W, 2, 2, 2]).state.text).toBe('Ç');
   });
 
-  it('espaço, apagar e limpar', () => {
-    let r = pressAll([3, 1, ...A, 3, 0]);
-    expect(r.state.text).toBe('A ');
-    r = pressAll([3, 1], r.state);
-    expect(r.state.text).toBe('A');
-    expect(r.state.screen.name).toBe('menu');
-    r = pressAll([2, 1], r.state);
+  it('sugere a palavra com acento e completa com espaço', () => {
+    const typed = pressAll([...W, ...A, ...G, ...U, 3]);
+    expect(typed.state.text).toBe('AGU');
+    expect(buttonsFor(typed.state, DEFAULT_PHRASES)[0].label).toBe('ÁGUA');
+    const done = pressAll([0], typed.state);
+    expect(done.state.text).toBe('ÁGUA ');
+    expect(done.state.screen.name).toBe('write');
+  });
+
+  it('Falar fica no menu e leva para a tela Falado', () => {
+    const r = pressAll([...W, ...A, ...G, ...U, ...A, 3, 2]);
+    expect(r.effects).toEqual([{ type: 'speak', text: 'agua' }]);
+    expect(r.state.screen.name).toBe('spoken');
+  });
+
+  it('sem sugestão, o menu mostra Espaço', () => {
+    const r = pressAll([...W, ...X, ...Q, 3]);
+    expect(r.state.text).toBe('XQ');
+    expect(buttonsFor(r.state, DEFAULT_PHRASES)[0].label).toBe('Espaço');
+    expect(pressAll([0], r.state).state.text).toBe('XQ ');
+  });
+
+  it('Apagar fica no menu para apagar várias letras', () => {
+    const r = pressAll([...W, ...A, ...A, 3, 1, 1]);
     expect(r.state.text).toBe('');
+    expect(r.state.screen.name).toBe('menu');
   });
 
   it('Falar com texto vazio não faz nada', () => {
-    expect(pressAll([3, 1, 3, 2, 0]).effects).toEqual([]);
+    expect(pressAll([...W, 3, 2]).effects).toEqual([]);
   });
 
-  it('Mais > Início volta para o começo mantendo o texto', () => {
-    const r = pressAll([3, 1, ...A, 3, 2, 2]);
-    expect(r.state.screen.name).toBe('home');
-    expect(r.state.text).toBe('A');
+  it('depois de falar: falar de novo, apagar tudo ou ir ao início', () => {
+    const spoken = pressAll([...W, ...A, 3, 2]).state;
+    expect(pressAll([0], spoken).effects).toEqual([{ type: 'speak', text: 'a' }]);
+    const cleared = pressAll([1], spoken).state;
+    expect([cleared.text, cleared.screen.name]).toEqual(['', 'write']);
+    const home = pressAll([2], spoken).state;
+    expect([home.text, home.screen.name]).toEqual(['A', 'home']);
   });
 });

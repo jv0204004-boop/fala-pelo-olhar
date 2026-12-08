@@ -31,7 +31,8 @@ import type { Camera, Frame } from './camera';
       if (!test && s === 'category' && i < 3) el.classList.add('phrase');
       el.setAttribute('aria-label', b.label || 'vazio');
     });
-    const writing = ['write', 'group', 'trio', 'menu', 'more'].includes(s);
+    document.querySelectorAll('#mini span').forEach((el, i) => { el.textContent = buttons[i]?.label ?? ''; });
+    const writing = ['write', 'group', 'trio', 'menu', 'spoken'].includes(s);
     $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? `Frases · ${CATEGORY_LABELS[state.screen.cat]}` : SCREEN_TITLES[s];
     const text = $('text');
     text.classList.toggle('typing', writing && !test);
@@ -48,6 +49,7 @@ import type { Camera, Frame } from './camera';
       el.classList.toggle('focus', k === i);
       el.style.setProperty('--p', k === i ? String(progress) : '0');
     });
+    document.querySelectorAll('#mini span').forEach((el, k) => el.classList.toggle('on', k === i));
   }
 
   function status(msg: string): void {
@@ -225,6 +227,8 @@ import type { Camera, Frame } from './camera';
       const target = settings.inputMode === 'gaze' ? gazeTarget : hover;
       const u = dwell.update(target, now);
       setFocus(u.focus, u.progress);
+      // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
+      $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode === 'gaze');
       if (u.selected !== null) choose(u.selected);
     }
     requestAnimationFrame(tick);
@@ -463,6 +467,8 @@ import type { Camera, Frame } from './camera';
     stopScan();
     dwell.reset();
     dwell.dwellMs = settings.dwellMs;
+    // No olhar, o botão primeiro só acende (tempo para ler), depois começa a encher.
+    dwell.readMs = settings.inputMode === 'gaze' ? 600 : 0;
     blink.longMs = settings.blinkMs;
     setFocus(null, 0);
     if (settings.inputMode === 'scan') startScan();
