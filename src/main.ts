@@ -208,10 +208,16 @@ import type { Camera, Frame } from './camera';
   }
   function updateCamUi(): void {
     $('camBtn').textContent = camera?.running ? 'Desligar câmera' : 'Ligar câmera';
-    $('camInfo').textContent = !window.isSecureContext
+    const base = !window.isSecureContext
       ? 'A câmera só funciona quando o app é aberto por um endereço https.'
       : settings.gazeModel ? 'Olhar calibrado neste aparelho.' : 'Olhar ainda não calibrado.';
+    const diag = camera?.running
+      ? ` Câmera: ${camera.fps} quadros/s, ${camera.delegate === 'GPU' ? 'placa de vídeo' : 'processador'}${camera.errors ? `, ${camera.errors} erros (${camera.lastError.slice(0, 80)})` : ''}.`
+      : '';
+    $('camInfo').textContent = base + diag;
   }
+  // Atualiza o diagnóstico enquanto os ajustes estão abertos.
+  setInterval(() => { if ($('settings').classList.contains('show')) updateCamUi(); }, 2000);
 
   // ---------- Laço principal: tempo de permanência ----------
   function tick(now: number): void {
@@ -552,8 +558,9 @@ import type { Camera, Frame } from './camera';
       sel.append(o);
     }
     if (voices.some((v) => v.voiceURI === settings.voiceURI)) sel.value = settings.voiceURI;
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     $('voiceInfo').textContent = voices.length
-      ? 'Prefira uma voz sem a marca “precisa de internet”.'
+      ? (ios ? 'No iPhone, tire do modo silencioso e aumente o volume. ' : '') + 'Prefira uma voz sem a marca “precisa de internet”.'
       : 'Nenhuma voz em português encontrada. Instale uma voz em português nas configurações do celular.';
   }
   onVoicesReady(() => {
