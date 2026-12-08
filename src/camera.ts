@@ -18,6 +18,7 @@ export class Camera {
   private raf = 0;
   private lastTime = -1;
   running = false;
+  errors = 0;
 
   constructor(private video: HTMLVideoElement, private onFrame: (f: Frame) => void) {}
 
@@ -62,18 +63,24 @@ export class Camera {
   private loop = (): void => {
     if (!this.running || !this.landmarker) return;
     const v = this.video;
-    if (v.readyState >= 2 && v.currentTime !== this.lastTime) {
-      this.lastTime = v.currentTime;
-      const now = performance.now();
-      const r = this.landmarker.detectForVideo(v, now);
-      const lm = r.faceLandmarks?.[0];
-      if (lm && lm.length >= 478) {
-        const bs = blendshapeMap(r.faceBlendshapes?.[0]?.categories);
-        const m = r.facialTransformationMatrixes?.[0]?.data;
-        this.onFrame({ face: true, features: features(lm, bs, m ? Array.from(m) : undefined), head: headOf(lm), blink: blinkScore(bs), now });
-      } else {
-        this.onFrame({ face: false, features: null, head: null, blink: 0, now });
+    try {
+      if (v.readyState >= 2 && v.currentTime !== this.lastTime) {
+        this.lastTime = v.currentTime;
+        const now = performance.now();
+        const r = this.landmarker.detectForVideo(v, now);
+        const lm = r.faceLandmarks?.[0];
+        if (lm && lm.length >= 478) {
+          const bs = blendshapeMap(r.faceBlendshapes?.[0]?.categories);
+          const m = r.facialTransformationMatrixes?.[0]?.data;
+          this.onFrame({ face: true, features: features(lm, bs, m ? Array.from(m) : undefined), head: headOf(lm), blink: blinkScore(bs), now });
+        } else {
+          this.onFrame({ face: false, features: null, head: null, blink: 0, now });
+        }
       }
+    } catch (err) {
+      // Um erro num quadro não pode parar a câmera.
+      this.errors++;
+      if (this.errors === 1 || this.errors % 100 === 0) console.error('Erro no quadro da câmera', err);
     }
     this.raf = requestAnimationFrame(this.loop);
   };

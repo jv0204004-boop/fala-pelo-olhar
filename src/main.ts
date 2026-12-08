@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSet
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, unlockAudio } from './alarm';
 import { BlinkDetector, CENTER, GazeSmoother, Head, N_CLASSES, classify, headWarning, train } from './gaze';
-import type { Camera as CameraT, Frame } from './camera';
+import { Camera, Frame } from './camera';
 
 {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -123,7 +123,7 @@ import type { Camera as CameraT, Frame } from './camera';
   });
 
   // ---------- Entrada: câmera ----------
-  let camera: CameraT | null = null;
+  let camera: Camera | null = null;
   const smoother = new GazeSmoother();
   const blink = new BlinkDetector(settings.blinkMs);
   let gazeTarget: number | null = null;
@@ -175,7 +175,6 @@ import type { Camera as CameraT, Frame } from './camera';
   async function ensureCamera(): Promise<boolean> {
     if (camera?.running) return true;
     try {
-      const { Camera } = await import('./camera');
       camera ??= new Camera($<HTMLVideoElement>('video'), onFrame);
       await camera.start((m) => { status(m); $('camInfo').textContent = m; });
       $('eye').classList.add('on');
