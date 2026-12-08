@@ -116,3 +116,22 @@ summary{font-weight:700;min-height:44px;display:flex;align-items:center;cursor:p
 .big.link{display:grid;place-items:center;text-decoration:none;background:#e2e8f0;color:#0f172a;border:1px solid #94a3b8}
 details.phr{margin:6px 0;border-top:0;padding-top:0}
 details.phr summary{background:#e2e8f0;border-radius:14px;padding:0 16px;min-height:60px;font-size:20px;border:1px solid #94a3b8}
+.speed.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* Modo esquerda e direita: duas colunas inteiras e uma faixa de descanso no meio. */
+body.duo #board{grid-template:1fr/minmax(0,1fr) minmax(70px,19%) minmax(0,1fr)}
+body.duo .corner[data-i="0"]{grid-column:1}
+body.duo .corner[data-i="1"]{grid-column:3}
+body.duo .corner[data-i="2"],body.duo .corner[data-i="3"],body.duo #mini,body.duo #eye{display:none}
+body.duo #center{position:static;transform:none;grid-column:2;grid-row:1;width:auto;min-height:0;max-height:none;box-shadow:none;
+  padding:8px 6px;justify-content:center;text-align:center;border-width:2px}
+body.duo #center .top{flex-direction:column}
+body.duo #title{font-size:13px}
+body.duo #gear{font-size:12px;padding:4px 6px}
+body.duo #text{font-size:clamp(14px,2.6vmin,22px);flex:0 1 auto}
+body.duo #status{font-size:12px}
+.corner.duo-side{align-items:center;padding:4%}
+.corner.duo-side span{display:flex;flex-direction:column;gap:calc(0.35em);width:100%;hyphens:manual;overflow-wrap:normal;
+  font-size:clamp(15px,calc(min(7vmin,70vh / (var(--n) * 1.9))),60px);line-height:1.15}
+.corner.duo-side .it{display:block;padding:.18em .35em;border-radius:.3em;background:rgba(255,255,255,.12)}
+.corner.duo-side[data-i="0"]{justify-content:flex-start;text-align:left}
+.corner.duo-side[data-i="1"]{justify-content:flex-end;text-align:right}

@@ -1,6 +1,7 @@
 import './style.css';
 import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
 import { DwellTimer } from './dwell';
+import { DuoPicker, duoItems, sideOf } from './duo';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
@@ -16,9 +17,41 @@ import type { Camera, Frame } from './camera';
   let state: AppState = initialState();
   let buttons: Button[] = [];
   let started = false;
+  const duo = new DuoPicker(duoItems(settings.phrases));
+  let duoLastAt = 0;
+  const isDuo = () => settings.layout === 'duo' && !test;
 
   // ---------- Desenho da tela ----------
+  function renderDuo(): void {
+    document.body.classList.add('duo');
+    const calling = state.screen.name === 'call';
+    const sides = duo.sides;
+    [0, 1].forEach((i) => {
+      const el = corners[i];
+      const lines = calling ? ['Parar'] : sides[i].map((it) => it.label);
+      const box = el.querySelector('span')!;
+      box.replaceChildren(...lines.map((t) => {
+        const it = document.createElement('b');
+        it.className = 'it';
+        it.textContent = t;
+        return it;
+      }));
+      el.className = 'corner duo-side';
+      if (calling) el.classList.add('alert');
+      else if (lines.length === 1) el.classList.add(sides[i][0].kind ?? 'answer');
+      el.style.setProperty('--n', String(lines.length));
+      el.setAttribute('aria-label', lines.join(', '));
+    });
+    $('title').textContent = calling ? 'Chamando' : duo.atStart ? 'Olhe para um lado' : 'Continue: olhe para um lado';
+    const text = $('text');
+    text.classList.remove('typing');
+    text.textContent = calling ? 'Chamando! Este aviso não liga para ninguém.' : state.lastSpoken;
+    setFocus(focusIndex, 0);
+  }
+
   function render(): void {
+    if (isDuo()) return renderDuo();
+    document.body.classList.remove('duo');
     buttons = test ? testButtons() : buttonsFor(state, settings.phrases);
     const s = state.screen.name;
     corners.forEach((el, i) => {
@@ -29,6 +62,7 @@ import type { Camera, Frame } from './camera';
       if (!test && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
       if (!test && s === 'trio' && i < 3) el.classList.add('letter');
       if (!test && s === 'category' && i < 3) el.classList.add('phrase');
+      el.style.removeProperty('--n');
       el.setAttribute('aria-label', b.label || 'vazio');
     });
     document.querySelectorAll('#mini span').forEach((el, i) => { el.textContent = buttons[i]?.label ?? ''; });
@@ -66,6 +100,23 @@ import type { Camera, Frame } from './camera';
     dwell.consume();
     confirmSound(true);
     if (test) return testChoose(i);
+    if (isDuo()) {
+      if (i > 1) return;
+      duoLastAt = performance.now();
+      if (state.screen.name === 'call') {
+        const r = reduce(state, { type: 'stopCall' });
+        state = r.state;
+        r.effects.forEach(run);
+      } else {
+        const item = duo.choose(i as 0 | 1);
+        if (item) {
+          const r = reduce(state, item.action);
+          state = r.state;
+          r.effects.forEach(run);
+        }
+      }
+      return render();
+    }
     const b = buttons[i];
     if (!b) return;
     const r = reduce(state, b.action);
@@ -100,7 +151,11 @@ import type { Camera, Frame } from './camera';
     stopScan();
     scan.reset();
     setFocus(scan.current, 0);
-    scanTimer = window.setInterval(() => setFocus(scan.next(), 0), settings.scanMs);
+    scanTimer = window.setInterval(() => {
+      let n = scan.next();
+      while (isDuo() && n > 1) n = scan.next();
+      setFocus(n, 0);
+    }, settings.scanMs);
   }
   function stopScan(): void {
     if (scanTimer !== undefined) clearInterval(scanTimer);
@@ -164,11 +219,18 @@ import type { Camera, Frame } from './camera';
     // A piscada longa só escolhe na varredura. No modo olhar, fechar os olhos
     // para descansar nunca pode acionar um botão.
     if (b.long && settings.blinkSelect && settings.inputMode === 'scan') scanSelect();
+    // No modo esquerda e direita, a piscada longa só recomeça a lista (não fala nada).
+    else if (b.long && isDuo() && settings.inputMode === 'gaze' && !calibrating && !duo.atStart) {
+      duo.reset();
+      render();
+      status('Voltou para a lista completa.');
+    }
     const v = smoother.smooth(f.features);
     frameHook?.(f, b.closed ? null : v);
     if (b.closed) { gazeTarget = null; return; }
     if (settings.inputMode === 'gaze' && settings.gazeModel) {
       gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
+      if (isDuo()) gazeTarget = sideOf(gazeTarget);
     }
   }
 
@@ -228,6 +290,11 @@ import type { Camera, Frame } from './camera';
       // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
       $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode === 'gaze');
       if (u.selected !== null) choose(u.selected);
+    }
+    // Sem escolha por 20 s no meio da divisão, volta para a lista completa.
+    if (started && isDuo() && !duo.atStart && now - duoLastAt > 20000) {
+      duo.reset();
+      render();
     }
     requestAnimationFrame(tick);
   }
@@ -488,6 +555,7 @@ import type { Camera, Frame } from './camera';
     if ($('settings').classList.contains('show')) readForm();
     saveSettings(store, settings);
     $('settings').classList.remove('show');
+    duo.reset(duoItems(settings.phrases));
     applyMode();
     render();
   }
@@ -500,6 +568,7 @@ import type { Camera, Frame } from './camera';
     const f = $<HTMLFormElement>('setForm');
     (f.querySelector(`input[name=mode][value=${settings.inputMode}]`) as HTMLInputElement).checked = true;
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
+    document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
     $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
     syncSpeed();
@@ -537,6 +606,7 @@ import type { Camera, Frame } from './camera';
       ...settings,
       inputMode: mode,
       blinkSelect: $<HTMLInputElement>('blinkSelect').checked,
+      layout: (f.querySelector('input[name=layout]:checked') as HTMLInputElement | null)?.value,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
       scanMs: Number($<HTMLInputElement>('scanMs').value),

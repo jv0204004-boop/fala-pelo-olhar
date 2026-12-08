@@ -3,6 +3,8 @@ import type { Model } from './gaze';
 
 /** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
 export type InputMode = 'mouse' | 'scan' | 'gaze';
+/** quad: quatro cantos; duo: só esquerda e direita. */
+export type Layout = 'quad' | 'duo';
 
 export interface Settings {
   phrases: Phrases;
@@ -10,6 +12,7 @@ export interface Settings {
   dwellMs: number;
   scanMs: number;
   inputMode: InputMode;
+  layout: Layout;
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dwellMs: 1500,
   scanMs: 2000,
   inputMode: 'gaze',
+  layout: 'quad',
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -58,6 +62,7 @@ export function normalize(raw: unknown): Settings {
     dwellMs: clamp(r.dwellMs, LIMITS.dwellMs.min, LIMITS.dwellMs.max, DEFAULT_SETTINGS.dwellMs),
     scanMs: clamp(r.scanMs, LIMITS.scanMs.min, LIMITS.scanMs.max, DEFAULT_SETTINGS.scanMs),
     inputMode: r.inputMode === 'scan' || r.inputMode === 'mouse' ? r.inputMode : 'gaze',
+    layout: r.layout === 'duo' ? 'duo' : 'quad',
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     gazeModel: validModel(r.gazeModel),

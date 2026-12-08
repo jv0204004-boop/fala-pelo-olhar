@@ -24,6 +24,14 @@ Na escrita, o Menu mostra a palavra sugerida (com acento) no lugar do Espaço, e
 Nos Ajustes do cuidador ficam só três coisas à vista: calibrar o olhar, testar a voz e o tempo para
 escolher (Devagar, Normal, Rápido). O resto fica em Opções avançadas.
 
+## Modo esquerda e direita
+
+Em Ajustes > Tela, escolha **Esquerda e direita**. Todas as frases, Sim, Não e Chamar ajuda ficam em duas
+colunas. A pessoa olha para o lado onde está o que quer: aquele lado vira a nova lista, dividida de novo,
+até sobrar uma opção, que é falada (no máximo quatro olhadas). Só usa o olhar na horizontal, que é o mais
+confiável numa câmera de celular, e aproveita a calibração que já existe. Fechar os olhos por um instante,
+ou ficar 20 segundos sem escolher, volta para a lista completa. Funciona melhor com o celular deitado.
+
 ## Como a pessoa escolhe
 
 | Modo | Como funciona |
