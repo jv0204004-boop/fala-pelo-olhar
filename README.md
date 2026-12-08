@@ -7,6 +7,16 @@ O texto escolhido é falado em voz alta pela voz do próprio celular ou computad
 É um protótipo para demonstração e testes acompanhados. Não substitui equipamento de
 comunicação nem serve como único meio de pedir ajuda: o botão Chamar só toca um som no aparelho.
 
+## Uso no dia a dia
+
+1. Apoie o celular num suporte, de frente para o rosto.
+2. Toque em **Começar**. Na primeira vez, o app calibra o olhar sozinho: a pessoa olha para o ponto amarelo.
+3. A tela inicial já mostra as frases: **Conversa**, **Pedidos**, **Frio e calor** e **Mais**
+   (Sim ou não, Escrever e Chamar). Duas escolhas com o olhar falam uma frase, e o app volta ao início.
+
+Nos Ajustes do cuidador ficam só três coisas à vista: calibrar o olhar, testar a voz e o tempo para
+escolher (Devagar, Normal, Rápido). O resto fica em Opções avançadas.
+
 ## Como a pessoa escolhe
 
 | Modo | Como funciona |

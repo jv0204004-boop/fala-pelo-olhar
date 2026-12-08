@@ -8,7 +8,7 @@ export type Phrases = Record<CategoryId, [string, string, string]>;
 
 export const CATEGORY_LABELS: Record<CategoryId, string> = {
   conversa: 'Conversa',
-  necessidades: 'Necessidades',
+  necessidades: 'Pedidos',
   temperatura: 'Frio e calor',
 };
 
@@ -28,7 +28,7 @@ export const LETTER_GROUPS: string[][] = [
 
 export type Screen =
   | { name: 'home' }
-  | { name: 'phrases' }
+  | { name: 'extras' }
   | { name: 'category'; cat: CategoryId }
   | { name: 'write' }
   | { name: 'group'; group: number }
@@ -47,7 +47,7 @@ export interface AppState {
 
 export type Action =
   | { type: 'go'; screen: Screen }
-  | { type: 'say'; text: string }
+  | { type: 'say'; text: string; then?: Screen }
   | { type: 'letter'; letter: string }
   | { type: 'space' }
   | { type: 'erase' }
@@ -82,21 +82,22 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
   const s = state.screen;
   switch (s.name) {
     case 'home':
-      return [
-        { label: 'Frases', action: go({ name: 'phrases' }) },
-        { label: 'Escrever', action: go({ name: 'write' }) },
-        { label: 'Sim ou não', action: go({ name: 'yesno' }) },
-        { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
-      ];
-    case 'phrases':
+      // As frases prontas ficam direto na tela inicial: uma escolha abre o grupo, outra fala.
       return [
         ...CATEGORIES.map((cat) => ({ label: CATEGORY_LABELS[cat], action: go({ name: 'category', cat }) })),
-        back({ name: 'home' }),
+        { label: 'Mais', action: go({ name: 'extras' }), kind: 'back' },
       ] as [Button, Button, Button, Button];
+    case 'extras':
+      return [
+        { label: 'Sim ou não', action: go({ name: 'yesno' }) },
+        { label: 'Escrever', action: go({ name: 'write' }) },
+        { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
+        back({ name: 'home' }),
+      ];
     case 'category':
       return [
-        ...phrases[s.cat].map((text) => ({ label: text, action: { type: 'say', text } as Action, kind: 'answer' as const })),
-        back({ name: 'phrases' }),
+        ...phrases[s.cat].map((text) => ({ label: text, action: { type: 'say', text, then: { name: 'home' } } as Action, kind: 'answer' as const })),
+        back({ name: 'home' }),
       ] as [Button, Button, Button, Button];
     case 'write':
       return [
@@ -135,7 +136,7 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         { label: 'Sim', action: { type: 'say', text: 'Sim' }, kind: 'answer' },
         { label: 'Não', action: { type: 'say', text: 'Não' }, kind: 'answer' },
         { label: 'Não sei', action: { type: 'say', text: 'Não sei' }, kind: 'answer' },
-        back({ name: 'home' }),
+        back({ name: 'extras' }),
       ];
     case 'call': {
       const stop: Button = { label: 'Parar', action: { type: 'stopCall' }, kind: 'alert' };
@@ -149,7 +150,10 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
     case 'go':
       return { state: { ...state, screen: action.screen }, effects: [] };
     case 'say':
-      return { state: { ...state, lastSpoken: action.text }, effects: [{ type: 'speak', text: action.text }] };
+      return {
+        state: { ...state, lastSpoken: action.text, screen: action.then ?? state.screen },
+        effects: [{ type: 'speak', text: action.text }],
+      };
     case 'letter':
       return { state: { ...state, text: state.text + action.letter, screen: { name: 'write' } }, effects: [] };
     case 'space':
@@ -172,7 +176,7 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
 
 export const SCREEN_TITLES: Record<Screen['name'], string> = {
   home: 'Início',
-  phrases: 'Frases',
+  extras: 'Mais',
   category: 'Frases',
   write: 'Escrever',
   group: 'Escrever',

@@ -19,7 +19,7 @@ function pressAll(corners: number[], start = initialState()) {
 describe('telas', () => {
   it('toda tela tem quatro botões com rótulo', () => {
     const screens: AppState['screen'][] = [
-      { name: 'home' }, { name: 'phrases' }, { name: 'category', cat: 'temperatura' }, { name: 'write' },
+      { name: 'home' }, { name: 'extras' }, { name: 'category', cat: 'temperatura' }, { name: 'write' },
       { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'more' },
       { name: 'yesno' }, { name: 'call' },
     ];
@@ -31,36 +31,39 @@ describe('telas', () => {
   });
 
   it('Voltar fica sempre no canto inferior direito', () => {
-    expect(buttonsFor({ ...initialState(), screen: { name: 'phrases' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
+    expect(buttonsFor({ ...initialState(), screen: { name: 'extras' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
+    expect(buttonsFor({ ...initialState(), screen: { name: 'category', cat: 'conversa' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
     expect(buttonsFor({ ...initialState(), screen: { name: 'yesno' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
   });
 
   it('fala as frases prontas pedidas', () => {
     const said = (path: number[]) => (pressAll(path).effects[0] as { text: string }).text;
-    expect(said([0, 0, 0])).toBe('Oi.');
-    expect(said([0, 0, 1])).toBe('Estou bem, e você?');
-    expect(said([0, 0, 2])).toBe('Obrigado.');
-    expect(said([0, 1, 0])).toBe('Estou com sede.');
-    expect(said([0, 1, 1])).toBe('Estou com fome.');
-    expect(said([0, 1, 2])).toBe('Preciso ir ao banheiro.');
-    expect(said([0, 2, 0])).toBe('Estou com frio.');
-    expect(said([0, 2, 1])).toBe('Está frio.');
-    expect(said([0, 2, 2])).toBe('Está calor.');
+    expect(said([0, 0])).toBe('Oi.');
+    expect(said([0, 1])).toBe('Estou bem, e você?');
+    expect(said([0, 2])).toBe('Obrigado.');
+    expect(said([1, 0])).toBe('Estou com sede.');
+    expect(said([1, 1])).toBe('Estou com fome.');
+    expect(said([1, 2])).toBe('Preciso ir ao banheiro.');
+    expect(said([2, 0])).toBe('Estou com frio.');
+    expect(said([2, 1])).toBe('Está frio.');
+    expect(said([2, 2])).toBe('Está calor.');
   });
 
-  it('frase escolhida fica escrita no centro', () => {
-    expect(pressAll([0, 1, 0]).state.lastSpoken).toBe('Estou com sede.');
+  it('frase pronta leva só duas escolhas e volta ao início', () => {
+    const r = pressAll([1, 0]);
+    expect(r.state.lastSpoken).toBe('Estou com sede.');
+    expect(r.state.screen.name).toBe('home');
   });
 
   it('Sim ou não fala as três respostas', () => {
-    const yes = pressAll([2, 0]).effects;
-    const no = pressAll([2, 1]).effects;
-    const dunno = pressAll([2, 2]).effects;
+    const yes = pressAll([3, 0, 0]).effects;
+    const no = pressAll([3, 0, 1]).effects;
+    const dunno = pressAll([3, 0, 2]).effects;
     expect([yes, no, dunno].map((e) => (e[0] as { text: string }).text)).toEqual(['Sim', 'Não', 'Não sei']);
   });
 
   it('Chamar toca o aviso e Parar desliga em qualquer canto', () => {
-    const r = pressAll([3]);
+    const r = pressAll([3, 2]);
     expect(r.effects).toEqual([{ type: 'alarmStart' }]);
     for (let c = 0; c < 4; c++) {
       const stop = press(r.state, c);
@@ -77,23 +80,23 @@ describe('escrita', () => {
   const U = [2, 0, 2];
 
   it('escreve e fala AGUA', () => {
-    const r = pressAll([1, ...A, ...G, ...U, ...A, 3, 2, 0]);
+    const r = pressAll([3, 1, ...A, ...G, ...U, ...A, 3, 2, 0]);
     expect(r.state.text).toBe('AGUA');
     expect(r.effects).toEqual([{ type: 'speak', text: 'agua' }]);
   });
 
   it('cada letra leva três escolhas e volta para Escrever', () => {
-    const r = pressAll([1, ...A]);
+    const r = pressAll([3, 1, ...A]);
     expect(r.state.screen.name).toBe('write');
     expect(r.state.text).toBe('A');
   });
 
   it('chega no Ç', () => {
-    expect(pressAll([1, 2, 2, 2]).state.text).toBe('Ç');
+    expect(pressAll([3, 1, 2, 2, 2]).state.text).toBe('Ç');
   });
 
   it('espaço, apagar e limpar', () => {
-    let r = pressAll([1, ...A, 3, 0]);
+    let r = pressAll([3, 1, ...A, 3, 0]);
     expect(r.state.text).toBe('A ');
     r = pressAll([3, 1], r.state);
     expect(r.state.text).toBe('A');
@@ -103,11 +106,11 @@ describe('escrita', () => {
   });
 
   it('Falar com texto vazio não faz nada', () => {
-    expect(pressAll([1, 3, 2, 0]).effects).toEqual([]);
+    expect(pressAll([3, 1, 3, 2, 0]).effects).toEqual([]);
   });
 
   it('Mais > Início volta para o começo mantendo o texto', () => {
-    const r = pressAll([1, ...A, 3, 2, 2]);
+    const r = pressAll([3, 1, ...A, 3, 2, 2]);
     expect(r.state.screen.name).toBe('home');
     expect(r.state.text).toBe('A');
   });

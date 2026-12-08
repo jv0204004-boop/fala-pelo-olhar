@@ -408,7 +408,7 @@ import type { Camera, Frame } from './camera';
     dwell.reset();
     applyMode();
     status(worst >= 85
-      ? 'Olhar calibrado. Faça o teste de precisão nos ajustes.'
+      ? 'Pronto! Olhe para um botão para escolher.'
       : 'Alguns cantos ficaram fracos. Ajuste a luz e a posição e calibre de novo.');
   }
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -467,7 +467,7 @@ import type { Camera, Frame } from './camera';
     setFocus(null, 0);
     if (settings.inputMode === 'scan') startScan();
     if (settings.inputMode === 'gaze') {
-      if (!settings.gazeModel) status('Olhar não calibrado: abra Ajustes e toque em Calibrar olhar.');
+      if (!settings.gazeModel) status('Olhar não calibrado: em Ajustes, toque em Calibrar o olhar.');
       if (started) void ensureCamera();
     }
   }
@@ -481,7 +481,7 @@ import type { Camera, Frame } from './camera';
     $('settings').classList.add('show');
   }
   function closeSettings(): void {
-    readForm();
+    if ($('settings').classList.contains('show')) readForm();
     saveSettings(store, settings);
     $('settings').classList.remove('show');
     applyMode();
@@ -498,6 +498,7 @@ import type { Camera, Frame } from './camera';
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
     $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
+    syncSpeed();
     $<HTMLInputElement>('scanMs').value = String(settings.scanMs);
     fillVoices();
     const pf = $('phraseFields');
@@ -545,7 +546,16 @@ import type { Camera, Frame } from './camera';
     $('scanOut').textContent = sec(Number($<HTMLInputElement>('scanMs').value));
     $('blinkOut').textContent = sec(Number($<HTMLInputElement>('blinkMs').value));
   }
-  ['dwellMs', 'scanMs', 'blinkMs'].forEach((id) => $(id).addEventListener('input', updateOutputs));
+  ['dwellMs', 'scanMs', 'blinkMs'].forEach((id) => $(id).addEventListener('input', () => { updateOutputs(); syncSpeed(); }));
+  // Botões simples Devagar/Normal/Rápido controlam o mesmo tempo do controle exato.
+  function syncSpeed(): void {
+    const ms = Number($<HTMLInputElement>('dwellMs').value);
+    document.querySelectorAll<HTMLInputElement>('input[name=speed]').forEach((r) => { r.checked = Number(r.value) === ms; });
+  }
+  document.querySelectorAll<HTMLInputElement>('input[name=speed]').forEach((r) => r.addEventListener('change', () => {
+    $<HTMLInputElement>('dwellMs').value = r.value;
+    updateOutputs();
+  }));
 
   function fillVoices(): void {
     const sel = $<HTMLSelectElement>('voice');
@@ -601,7 +611,12 @@ import type { Camera, Frame } from './camera';
     safe(() => document.documentElement.requestFullscreen?.());
     safe(() => (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'));
     safe(applyMode);
-    if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) void ensureCamera();
+    if (settings.inputMode === 'gaze' && !settings.gazeModel) {
+      // Primeira vez: calibra direto, sem precisar abrir os ajustes.
+      void calibrate();
+    } else if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) {
+      void ensureCamera();
+    }
   });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && started) {
