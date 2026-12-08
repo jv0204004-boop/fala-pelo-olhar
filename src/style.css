@@ -158,3 +158,4 @@ body.duo #status{font-size:12px}
   #eye{width:40px;height:30px}
 }
 .corner.ready .fill{background:rgba(255,200,61,.6)} .corner.focus.ready{outline-width:clamp(10px,2.2vmin,18px)}
+.corner.letters span{hyphens:none;overflow-wrap:normal;word-spacing:.15em} #gear{flex-shrink:0} #title{min-width:0}

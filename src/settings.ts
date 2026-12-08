@@ -139,7 +139,8 @@ function validModel(m: unknown): Model | null {
   const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 4;
   const h = o.head;
   const head = h && [h.x, h.y, h.w].every((x) => typeof x === 'number' && Number.isFinite(x)) ? { x: h.x, y: h.y, w: h.w } : undefined;
-  return { centroids: o.centroids, inv: o.inv, maxDist, head };
+  const blinkBase = Array.isArray(o.blinkBase) && o.blinkBase.length === 5 && okArr(o.blinkBase) ? o.blinkBase : undefined;
+  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase };
 }
 
 export function profileKey(glasses: boolean, landscape: boolean): string {

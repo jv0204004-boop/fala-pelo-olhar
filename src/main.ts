@@ -6,7 +6,7 @@ import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, BlinkGesture, CENTER, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, closeThreshold, median, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 
 {
@@ -229,12 +229,17 @@ import type { Camera, Frame } from './camera';
   let gazeTarget: number | null = null;
   let faceLostSince = 0;
   let frameHook: ((f: Frame, v: number[] | null) => void) | null = null;
+  // Classe do olhar com os olhos abertos (para o limite de piscada) e limite usado na calibração.
+  let lastCls: number | null = CENTER;
+  let calThr = 0.5;
+  let lastFrameAt = 0;
   const headSum: Head[] = [];
   let lastHeadCheck = 0;
   let headMsg = '';
   const avgOf = (hs: Head[], k: keyof Head) => hs.reduce((a, h) => a + h[k], 0) / hs.length;
 
   function onFrame(f: Frame): void {
+    lastFrameAt = performance.now();
     const eye = $('eye');
     eye.style.setProperty('--b', '0');
     if (!f.face || !f.features) {
@@ -262,10 +267,12 @@ import type { Camera, Frame } from './camera';
         if (warn !== headMsg) { headMsg = warn; status(warn); }
       }
     }
-    const b = blink.update(f.blink, f.now);
+    // Olhando para baixo a pálpebra desce: o limite de "olhos fechados" depende de para onde se olha.
+    const thr = calibrating ? calThr : closeThreshold(settings.gazeModel, lastCls);
+    const b = blink.update(f.blink, f.now, thr);
     eye.style.setProperty('--b', String(b.progress));
     if (blinkMode() && started && !calibrating && !isOverlayOpen()) {
-      const g = gesture.update(f.blink, f.now);
+      const g = gesture.update(f.blink, f.now, thr);
       eye.style.setProperty('--b', String(g.progress));
       // Guarda o foco de ~250 ms antes de os olhos começarem a fechar.
       // Vale o que estava aceso um instante antes de fechar (ao fechar, a íris desce).
@@ -287,11 +294,13 @@ import type { Camera, Frame } from './camera';
       render();
       status('Voltou para a lista completa.');
     }
+    // Quadros de olhos fechados não entram na média do olhar.
+    if (b.closed) { frameHook?.(f, null); gazeTarget = null; return; }
     const v = smoother.smooth(f.features);
-    frameHook?.(f, b.closed ? null : v);
-    if (b.closed) { gazeTarget = null; return; }
+    frameHook?.(f, v);
     if (settings.inputMode === 'gaze' && settings.gazeModel) {
       gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
+      lastCls = gazeTarget ?? CENTER;
       if (isDuo()) gazeTarget = sideOf(gazeTarget);
     }
   }
@@ -313,6 +322,7 @@ import type { Camera, Frame } from './camera';
         camera = new mod.Camera($<HTMLVideoElement>('video'), onFrame);
       }
       await camera.start((m) => { status(m); $('camInfo').textContent = m; });
+      lastFrameAt = performance.now();
       $('eye').classList.add('on');
       updateCamUi();
       return true;
@@ -341,6 +351,16 @@ import type { Camera, Frame } from './camera';
       : '';
     $('camInfo').textContent = base + diag;
   }
+  // No iPhone, depois de bloquear a tela ou trocar de app, o vídeo da câmera pode parar.
+  // Sem quadros por 5 s com a tela à vista: religa a câmera sozinho.
+  setInterval(() => {
+    if (!started || !camera?.running || document.visibilityState !== 'visible') return;
+    if (performance.now() - lastFrameAt < 5000) return;
+    lastFrameAt = performance.now();
+    status('Religando a câmera…');
+    camera.stop();
+    void ensureCamera().then((ok) => { if (ok) status(''); });
+  }, 2500);
   // Atualiza o diagnóstico enquanto os ajustes estão abertos.
   setInterval(() => { if ($('settings').classList.contains('show')) updateCamUi(); }, 2000);
 
@@ -393,7 +413,7 @@ import type { Camera, Frame } from './camera';
   const CORNER_NAMES = ['superior esquerdo', 'superior direito', 'inferior esquerdo', 'inferior direito', 'centro'];
 
   /** Coleta as amostras de um ponto, mostrando o progresso no próprio ponto. */
-  async function capturePoint(k: number, pos: [number, number][], isCancelled: () => boolean, heads: Head[]): Promise<number[][]> {
+  async function capturePoint(k: number, pos: [number, number][], isCancelled: () => boolean, heads: Head[], lids: number[]): Promise<number[][]> {
     const dot = $('dot');
     const [x, y] = pos[k];
     dot.style.left = `${x}%`; dot.style.top = `${y}%`;
@@ -403,6 +423,8 @@ import type { Camera, Frame } from './camera';
     await wait(900);
     dot.className = 'collect';
     const got: number[][] = [];
+    const levels: number[] = [];
+    calThr = 0.5;
     const t0 = performance.now();
     const NEED = 25;
     await new Promise<void>((res) => {
@@ -411,11 +433,17 @@ import type { Camera, Frame } from './camera';
         if (isCancelled() || performance.now() - t0 > 7000) finish();
       }, 200);
       frameHook = (f, v) => {
+        // Nível da pálpebra neste ponto: olhando para baixo ela desce sem ser piscada.
+        if (f.face) {
+          levels.push(f.blink);
+          if (levels.length >= 4) calThr = Math.min(0.85, Math.max(0.5, median(levels) + 0.3));
+        }
         if (v) { got.push([...v]); if (f.head) heads.push(f.head); }
         dot.style.setProperty('--c', String(Math.min(1, got.length / NEED)));
         if (isCancelled() || got.length >= NEED || performance.now() - t0 > 7000) finish();
       };
     });
+    if (got.length >= 10) lids.push(median(levels));
     return got;
   }
 
@@ -439,6 +467,7 @@ import type { Camera, Frame } from './camera';
     const classSamples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
     const steps: { k: number; pos: [number, number][]; samples: number[][] }[] = [];
     const heads: Head[] = [];
+    const lids: number[][] = Array.from({ length: N_CLASSES }, () => []);
     let cancelled = false;
     const isCancelled = () => cancelled;
     $('calCancel').onclick = () => { cancelled = true; };
@@ -454,7 +483,7 @@ import type { Camera, Frame } from './camera';
     let provisional: Model | null = null;
     const runStep = async (k: number, pos: [number, number][]): Promise<number[][] | null> => {
       for (let attempt = 1; attempt <= 3 && !cancelled; attempt++) {
-        const got = await capturePoint(k, pos, isCancelled, heads);
+        const got = await capturePoint(k, pos, isCancelled, heads, lids[k]);
         if (cancelled) return null;
         const r = acceptPoint(got, k, provisional);
         if (r.ok) {
@@ -550,6 +579,7 @@ import type { Camera, Frame } from './camera';
     ov.classList.remove('show');
     calibrating = false;
 
+    model.blinkBase = lids.map((l) => (l.length ? median(l) : 0));
     settings = storeModel(settings, model);
     settings.inputMode = 'gaze';
     saveSettings(store, settings);
@@ -557,8 +587,10 @@ import type { Camera, Frame } from './camera';
     dwell.reset();
     applyMode();
     status(worst >= 85
-      ? 'Pronto! Olhe para um botão para escolher.'
+      ? (settings.confirm === 'blink' ? 'Pronto! Olhe até a opção encher e pisque.' : 'Pronto! Olhe para um botão para escolher.')
       : 'Alguns cantos ficaram fracos. Ajuste a luz e a posição e calibre de novo.');
+    // Se o celular girou durante a calibração, passa agora para a posição certa.
+    syncOrientation();
   }
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -793,14 +825,16 @@ import type { Camera, Frame } from './camera';
   });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && started) {
+      lastFrameAt = performance.now();
       try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
     }
   });
 
   // Em pé e deitado têm calibrações separadas: ao girar, troca sozinho para a certa.
-  window.addEventListener('resize', () => {
+  function syncOrientation(): void {
     const land = isLandscape();
-    if (land === (settings.landscape === true)) return;
+    // Durante a calibração não troca: ela é salva para a posição em que começou.
+    if (calibrating || land === (settings.landscape === true)) return;
     settings = setProfile(settings, settings.glasses, land);
     smoother.reset();
     dwell.reset();
@@ -808,7 +842,8 @@ import type { Camera, Frame } from './camera';
     if (!started || settings.inputMode !== 'gaze' || calibrating) return;
     if (settings.gazeModel) status(land ? 'Celular deitado: usando a calibração deitado.' : 'Celular em pé: usando a calibração em pé.');
     else void calibrate();
-  });
+  }
+  window.addEventListener('resize', syncOrientation);
 
   render();
 }

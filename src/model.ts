@@ -79,7 +79,7 @@ const go = (screen: Screen): Action => ({ type: 'go', screen });
 const back = (screen: Screen): Button => ({ label: 'Voltar', action: go(screen), kind: 'back' });
 
 export function groupLabel(group: number): string {
-  return LETTER_GROUPS[group].join('');
+  return LETTER_GROUPS[group].join(' ');
 }
 
 /** Os quatro botões da tela atual. */

@@ -65,3 +65,25 @@ describe('BlinkGesture com piscada normal', () => {
     expect(run(new BlinkGesture(0, 2000, 650), [[100, 4000]], 6000)).toEqual([]);
   });
 });
+
+import { BlinkDetector, closeThreshold } from '../src/gaze';
+
+describe('limite de piscada conforme o olhar', () => {
+  const model = { centroids: [], inv: [], maxDist: 4, blinkBase: [0.1, 0.1, 0.5, 0.45, 0.1] } as any;
+  it('sobe para os cantos de baixo', () => {
+    expect(closeThreshold(model, 4)).toBe(0.5);
+    expect(closeThreshold(model, 2)).toBeCloseTo(0.8);
+    expect(closeThreshold(null, 2)).toBe(0.5);
+  });
+  it('olhar para baixo (pálpebra a 0,55) não é olho fechado', () => {
+    const d = new BlinkDetector();
+    expect(d.update(0.55, 0, closeThreshold(model, 2)).closed).toBe(false);
+    expect(d.update(0.95, 33, closeThreshold(model, 2)).closed).toBe(true);
+    expect(d.update(0.55, 200, closeThreshold(model, 2)).closed).toBe(false);
+  });
+  it('se o limite sobe com os olhos já "fechados", eles abrem', () => {
+    const d = new BlinkDetector();
+    expect(d.update(0.55, 0, 0.5).closed).toBe(true);
+    expect(d.update(0.55, 33, 0.85).closed).toBe(false);
+  });
+});

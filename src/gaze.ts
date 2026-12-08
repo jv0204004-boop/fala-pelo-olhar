@@ -93,6 +93,26 @@ export interface Model {
   maxDist: number;
   /** Posição da cabeça durante a calibração. */
   head?: Head;
+  /** Nível normal de "pálpebra baixa" olhando para cada classe (olhar para baixo abaixa a pálpebra). */
+  blinkBase?: number[];
+}
+
+/** Mediana simples. */
+export function median(xs: number[]): number {
+  if (!xs.length) return 0;
+  const a = [...xs].sort((p, q) => p - q);
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+/**
+ * Limite para considerar os olhos fechados, olhando para a classe k.
+ * Olhando para baixo a pálpebra já desce um pouco: o limite sobe junto, para o canto de baixo
+ * não ser confundido com piscada.
+ */
+export function closeThreshold(m: Model | null | undefined, k: number | null): number {
+  const base = m?.blinkBase?.[k ?? CENTER] ?? 0;
+  return Math.min(0.85, Math.max(0.5, base + 0.3));
 }
 
 function mean(rows: number[][]): number[] {
@@ -215,12 +235,6 @@ export function headWarning(ref: Head | undefined, now: Head): string {
   return '';
 }
 
-const median = (xs: number[]): number => {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
-
 /**
  * Suaviza o sinal e só troca de alvo depois de o olhar ficar no mesmo canto por um tempo.
  * Antes da média, uma mediana dos últimos quadros corta saltos de um quadro só, como os
@@ -278,13 +292,14 @@ export class BlinkDetector {
   closed = false;
   private since = 0;
   private fired = false;
+  private openAt = 0.3;
 
-  constructor(public longMs = 800, private closeAt = 0.5, private openAt = 0.3) {}
+  constructor(public longMs = 800) {}
 
-  update(score: number, now: number): { closed: boolean; progress: number; long: boolean } {
-    if (!this.closed && score >= this.closeAt) {
-      this.closed = true; this.since = now; this.fired = false;
-    } else if (this.closed && score <= this.openAt) {
+  update(score: number, now: number, closeAt = 0.5): { closed: boolean; progress: number; long: boolean } {
+    if (!this.closed && score >= closeAt) {
+      this.closed = true; this.since = now; this.fired = false; this.openAt = closeAt - 0.2;
+    } else if (this.closed && score <= Math.max(this.openAt, closeAt - 0.2)) {
       this.closed = false;
     }
     if (!this.closed) return { closed: false, progress: 0, long: false };
@@ -336,17 +351,18 @@ export class BlinkGesture {
     public minMs = 400,
     public maxMs = 2000,
     public gapMs = 900,
-    private closeAt = 0.5,
-    private openAt = 0.3,
   ) {}
 
-  update(score: number, now: number): { event: BlinkEvent; closed: boolean; progress: number; started: boolean } {
+  private openAt = 0.3;
+
+  update(score: number, now: number, closeAt = 0.5): { event: BlinkEvent; closed: boolean; progress: number; started: boolean } {
     let started = false;
-    if (!this.closed && score >= this.closeAt) {
+    if (!this.closed && score >= closeAt) {
       this.closed = true;
       this.closedAt = now;
+      this.openAt = closeAt - 0.2;
       started = true;
-    } else if (this.closed && score <= this.openAt) {
+    } else if (this.closed && score <= Math.max(this.openAt, closeAt - 0.2)) {
       this.closed = false;
       const dur = now - this.closedAt;
       if (dur >= this.minMs && dur <= this.maxMs) {
