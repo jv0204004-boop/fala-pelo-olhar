@@ -1,0 +1,12 @@
+{
+  "name": "Fala pelo Olhar",
+  "short_name": "Fala",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0E1A2B",
+  "theme_color": "#0E1A2B",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

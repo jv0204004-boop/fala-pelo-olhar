@@ -1,0 +1,444 @@
+import './style.css';
+import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
+import { DwellTimer } from './dwell';
+import { ScanCycler } from './scan';
+import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings } from './settings';
+import { onVoicesReady, ptVoices, speak } from './speech';
+import { startAlarm, stopAlarm, unlockAudio } from './alarm';
+import { BlinkDetector, CENTER, GazeSmoother, N_CLASSES, classify, train } from './gaze';
+import type { Camera as CameraT, Frame } from './camera';
+
+{
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const corners = [...document.querySelectorAll<HTMLButtonElement>('.corner')];
+  const { store, persistent } = openStore();
+  let settings: Settings = loadSettings(store);
+  let state: AppState = initialState();
+  let buttons: Button[] = [];
+  let started = false;
+
+  // ---------- Desenho da tela ----------
+  function render(): void {
+    buttons = test ? testButtons() : buttonsFor(state, settings.phrases);
+    const s = state.screen.name;
+    corners.forEach((el, i) => {
+      const b = buttons[i];
+      el.querySelector('span')!.textContent = b.label;
+      el.className = 'corner';
+      if (b.kind) el.classList.add(b.kind);
+      if (!test && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
+      if (!test && s === 'trio' && i < 3) el.classList.add('letter');
+      if (!test && s === 'category' && i < 3) el.classList.add('phrase');
+      el.setAttribute('aria-label', b.label || 'vazio');
+    });
+    const writing = ['write', 'group', 'trio', 'menu', 'more'].includes(s);
+    $('title').textContent = test ? 'Teste de precisão' : SCREEN_TITLES[s];
+    const text = $('text');
+    text.classList.toggle('typing', writing && !test);
+    if (test) text.textContent = `Alvo ${test.trial} de ${test.total} · ${test.hits} acertos`;
+    else if (s === 'call') text.textContent = 'Chamando! Este aviso não liga para ninguém.';
+    else text.textContent = writing ? state.text : state.lastSpoken;
+    setFocus(focusIndex, 0);
+  }
+
+  let focusIndex: number | null = null;
+  function setFocus(i: number | null, progress: number): void {
+    focusIndex = i;
+    corners.forEach((el, k) => {
+      el.classList.toggle('focus', k === i);
+      el.style.setProperty('--p', k === i ? String(progress) : '0');
+    });
+  }
+
+  function status(msg: string): void {
+    $('status').textContent = msg;
+  }
+
+  // ---------- Escolha ----------
+  function choose(i: number): void {
+    if (!started) return;
+    const el = corners[i];
+    el.classList.remove('picked');
+    void el.offsetWidth;
+    el.classList.add('picked');
+    dwell.consume();
+    if (test) return testChoose(i);
+    const b = buttons[i];
+    if (!b) return;
+    const r = reduce(state, b.action);
+    state = r.state;
+    r.effects.forEach(run);
+    render();
+  }
+
+  function run(e: Effect): void {
+    if (e.type === 'speak') speak(e.text, settings.voiceURI);
+    else if (e.type === 'alarmStart') startAlarm();
+    else if (e.type === 'alarmStop') stopAlarm();
+  }
+
+  // ---------- Entrada: mouse e toque ----------
+  const dwell = new DwellTimer(settings.dwellMs);
+  let hover: number | null = null;
+  corners.forEach((el, i) => {
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hover = i; });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && hover === i) hover = null; });
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      // Toque ou clique do cuidador sempre escolhe na hora, exceto na varredura.
+      if (settings.inputMode !== 'scan') choose(i);
+    });
+  });
+
+  // ---------- Entrada: varredura ----------
+  const scan = new ScanCycler();
+  let scanTimer: number | undefined;
+  function startScan(): void {
+    stopScan();
+    scan.reset();
+    setFocus(scan.current, 0);
+    scanTimer = window.setInterval(() => setFocus(scan.next(), 0), settings.scanMs);
+  }
+  function stopScan(): void {
+    if (scanTimer !== undefined) clearInterval(scanTimer);
+    scanTimer = undefined;
+  }
+  function scanSelect(): void {
+    if (settings.inputMode !== 'scan' || !started) return;
+    const i = scan.select();
+    choose(i);
+    startScan();
+  }
+  window.addEventListener('keydown', (e) => {
+    if ((e.code === 'Space' || e.code === 'Enter') && !isOverlayOpen()) {
+      e.preventDefault();
+      if (!e.repeat) scanSelect();
+    }
+  });
+  $('board').addEventListener('pointerdown', (e) => {
+    if (settings.inputMode === 'scan' && !(e.target as HTMLElement).closest('#gear')) {
+      e.preventDefault();
+      scanSelect();
+    }
+  });
+
+  // ---------- Entrada: câmera ----------
+  let camera: CameraT | null = null;
+  const smoother = new GazeSmoother();
+  const blink = new BlinkDetector(settings.blinkMs);
+  let gazeTarget: number | null = null;
+  let lastGaze: number | null = null;
+  let faceLostSince = 0;
+  let frameHook: ((f: Frame, v: number[] | null) => void) | null = null;
+
+  function onFrame(f: Frame): void {
+    const eye = $('eye');
+    eye.style.setProperty('--b', '0');
+    if (!f.face || !f.features) {
+      if (!faceLostSince) faceLostSince = f.now;
+      if (f.now - faceLostSince > 600) status('Rosto não encontrado. Ajuste o celular de frente para o rosto.');
+      gazeTarget = null;
+      smoother.reset();
+      frameHook?.(f, null);
+      return;
+    }
+    if (faceLostSince) { faceLostSince = 0; status(''); }
+    const b = blink.update(f.blink, f.now);
+    eye.style.setProperty('--b', String(b.progress));
+    if (b.long && settings.blinkSelect) {
+      if (settings.inputMode === 'scan') scanSelect();
+      else if (settings.inputMode === 'gaze' && lastGaze !== null && !calibrating) choose(lastGaze);
+    }
+    const v = smoother.smooth(f.features);
+    frameHook?.(f, b.closed ? null : v);
+    if (b.closed) { gazeTarget = null; return; }
+    if (settings.inputMode === 'gaze' && settings.gazeModel) {
+      gazeTarget = smoother.push(classify(settings.gazeModel, v));
+      lastGaze = gazeTarget;
+    }
+  }
+
+  async function ensureCamera(): Promise<boolean> {
+    if (camera?.running) return true;
+    try {
+      const { Camera } = await import('./camera');
+      camera ??= new Camera($<HTMLVideoElement>('video'), onFrame);
+      await camera.start((m) => { status(m); $('camInfo').textContent = m; });
+      $('eye').classList.add('on');
+      updateCamUi();
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const nice = /Permission|NotAllowed/i.test(msg) ? 'Permissão da câmera negada. Libere a câmera nas configurações do navegador.' : `Não foi possível ligar a câmera: ${msg}`;
+      status(nice);
+      $('camInfo').textContent = nice;
+      return false;
+    }
+  }
+  function stopCamera(): void {
+    camera?.stop();
+    $('eye').classList.remove('on');
+    gazeTarget = null;
+    updateCamUi();
+  }
+  function updateCamUi(): void {
+    $('camBtn').textContent = camera?.running ? 'Desligar câmera' : 'Ligar câmera';
+    $('camInfo').textContent = !window.isSecureContext
+      ? 'A câmera só funciona quando o app é aberto por um endereço https.'
+      : settings.gazeModel ? 'Olhar calibrado neste aparelho.' : 'Olhar ainda não calibrado.';
+  }
+
+  // ---------- Laço principal: tempo de permanência ----------
+  function tick(now: number): void {
+    if (started && !isOverlayOpen() && settings.inputMode !== 'scan') {
+      const target = settings.inputMode === 'gaze' ? gazeTarget : hover;
+      const u = dwell.update(target, now);
+      setFocus(u.focus, u.progress);
+      if (u.selected !== null) choose(u.selected);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // ---------- Calibração ----------
+  let calibrating = false;
+  // Pontos perto dos rótulos de cada canto, e o centro.
+  const CAL_POS: [number, number][] = [[16, 14], [84, 14], [16, 86], [84, 86], [50, 50]];
+  const CAL_ORDER = [CENTER, 0, 1, 3, 2, CENTER, 0, 1, 3, 2];
+  async function calibrate(): Promise<void> {
+    if (!(await ensureCamera())) return;
+    closeSettings();
+    calibrating = true;
+    const ov = $('calib'), dot = $('dot'), msg = $('calMsg');
+    ov.classList.add('show');
+    const samples: number[][][] = Array.from({ length: N_CLASSES }, () => []);
+    let cancelled = false;
+    $('calCancel').onclick = () => { cancelled = true; };
+    msg.textContent = 'Olhe para o ponto amarelo sem mexer a cabeça. Leva cerca de 25 segundos.';
+    msg.className = '';
+    dot.style.left = '50%'; dot.style.top = '50%';
+    speak('Olhe para o ponto amarelo.', settings.voiceURI);
+    await wait(2500);
+    for (const k of CAL_ORDER) {
+      if (cancelled) break;
+      const [x, y] = CAL_POS[k];
+      dot.style.left = `${x}%`; dot.style.top = `${y}%`;
+      dot.classList.remove('collect');
+      msg.textContent = '';
+      await wait(900);
+      dot.classList.add('collect');
+      let got = 0;
+      const t0 = performance.now();
+      await new Promise<void>((res) => {
+        frameHook = (_f, v) => {
+          if (v) { samples[k].push([...v]); got++; }
+          if (cancelled || got >= 30 || performance.now() - t0 > 6000) { frameHook = null; res(); }
+        };
+      });
+    }
+    dot.classList.remove('collect');
+    ov.classList.remove('show');
+    calibrating = false;
+    if (cancelled) return status('Calibração cancelada.');
+    try {
+      settings.gazeModel = train(samples);
+      settings.inputMode = 'gaze';
+      saveSettings(store, settings);
+      smoother.reset();
+      dwell.reset();
+      applyMode();
+      status('Olhar calibrado. Faça o teste de precisão nos ajustes.');
+    } catch {
+      status('Não deu para calibrar: o rosto sumiu muitas vezes. Tente com mais luz.');
+    }
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- Teste de precisão ----------
+  let test: { trial: number; total: number; hits: number; target: number; timer?: number } | null = null;
+  function testButtons(): Button[] {
+    return [0, 1, 2, 3].map((i) =>
+      i === test!.target
+        ? { label: 'Olhe aqui', action: { type: 'clear' }, kind: 'answer' as const }
+        : { label: '', action: { type: 'clear' }, kind: 'back' as const });
+  }
+  function nextTarget(): void {
+    if (!test) return;
+    if (test.trial >= test.total) return finishTest();
+    test.trial++;
+    let t: number;
+    do t = Math.floor(Math.random() * 4); while (t === test.target);
+    test.target = t;
+    clearTimeout(test.timer);
+    test.timer = window.setTimeout(() => nextTarget(), 8000);
+    render();
+  }
+  function testChoose(i: number): void {
+    if (!test) return;
+    if (i === test.target) test.hits++;
+    nextTarget();
+  }
+  async function startTest(): Promise<void> {
+    if (!settings.gazeModel) { $('camInfo').textContent = 'Calibre o olhar antes do teste.'; return; }
+    if (!(await ensureCamera())) return;
+    settings.inputMode = 'gaze';
+    applyMode();
+    closeSettings();
+    test = { trial: 0, total: 20, hits: 0, target: -1 };
+    nextTarget();
+  }
+  function finishTest(): void {
+    if (!test) return;
+    clearTimeout(test.timer);
+    const { hits, total } = test;
+    test = null;
+    render();
+    const ok = hits >= 18;
+    state = { ...state, lastSpoken: `Teste: ${hits} de ${total}.` };
+    render();
+    status(ok ? 'Boa precisão para usar o olhar.' : 'Precisão baixa: recalibre ou use a varredura com piscada longa.');
+  }
+
+  // ---------- Modos ----------
+  function applyMode(): void {
+    stopScan();
+    dwell.reset();
+    dwell.dwellMs = settings.dwellMs;
+    blink.longMs = settings.blinkMs;
+    setFocus(null, 0);
+    if (settings.inputMode === 'scan') startScan();
+    if (settings.inputMode === 'gaze') {
+      if (!settings.gazeModel) status('Olhar não calibrado: abra Ajustes e toque em Calibrar olhar.');
+      if (started) void ensureCamera();
+    }
+  }
+
+  // ---------- Ajustes ----------
+  const isOverlayOpen = () => document.querySelector('.overlay.show') !== null;
+  function openSettings(): void {
+    if (test) { clearTimeout(test.timer); test = null; render(); }
+    stopScan();
+    fillForm();
+    $('settings').classList.add('show');
+  }
+  function closeSettings(): void {
+    readForm();
+    saveSettings(store, settings);
+    $('settings').classList.remove('show');
+    applyMode();
+    render();
+  }
+  $('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
+  $('gear').addEventListener('pointerdown', (e) => e.stopPropagation());
+  $('closeSet').addEventListener('click', closeSettings);
+  $('setForm').addEventListener('submit', (e) => e.preventDefault());
+
+  function fillForm(): void {
+    const f = $<HTMLFormElement>('setForm');
+    (f.querySelector(`input[name=mode][value=${settings.inputMode}]`) as HTMLInputElement).checked = true;
+    $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
+    $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
+    $<HTMLInputElement>('dwellMs').value = String(settings.dwellMs);
+    $<HTMLInputElement>('scanMs').value = String(settings.scanMs);
+    fillVoices();
+    const pf = $('phraseFields');
+    pf.replaceChildren();
+    for (const cat of CATEGORIES) {
+      const h = document.createElement('div');
+      h.className = 'cat';
+      h.textContent = CATEGORY_LABELS[cat];
+      pf.append(h);
+      settings.phrases[cat].forEach((p, i) => {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = p;
+        inp.dataset.cat = cat;
+        inp.dataset.i = String(i);
+        inp.setAttribute('aria-label', `${CATEGORY_LABELS[cat]}, frase ${i + 1}`);
+        pf.append(inp);
+      });
+    }
+    $('storeInfo').textContent = persistent ? 'Os ajustes ficam guardados neste aparelho.' : 'Este navegador não deixa guardar: os ajustes valem até fechar o app.';
+    updateOutputs();
+    updateCamUi();
+  }
+  function readForm(): void {
+    const f = $<HTMLFormElement>('setForm');
+    const mode = (f.querySelector('input[name=mode]:checked') as HTMLInputElement | null)?.value;
+    const phrases = structuredClone(settings.phrases);
+    f.querySelectorAll<HTMLInputElement>('#phraseFields input').forEach((inp) => {
+      phrases[inp.dataset.cat as keyof typeof phrases][Number(inp.dataset.i)] = inp.value;
+    });
+    settings = normalize({
+      ...settings,
+      inputMode: mode,
+      blinkSelect: $<HTMLInputElement>('blinkSelect').checked,
+      blinkMs: Number($<HTMLInputElement>('blinkMs').value),
+      dwellMs: Number($<HTMLInputElement>('dwellMs').value),
+      scanMs: Number($<HTMLInputElement>('scanMs').value),
+      voiceURI: $<HTMLSelectElement>('voice').value,
+      phrases,
+    });
+  }
+  const sec = (ms: number) => `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+  function updateOutputs(): void {
+    $('dwellOut').textContent = sec(Number($<HTMLInputElement>('dwellMs').value));
+    $('scanOut').textContent = sec(Number($<HTMLInputElement>('scanMs').value));
+    $('blinkOut').textContent = sec(Number($<HTMLInputElement>('blinkMs').value));
+  }
+  ['dwellMs', 'scanMs', 'blinkMs'].forEach((id) => $(id).addEventListener('input', updateOutputs));
+
+  function fillVoices(): void {
+    const sel = $<HTMLSelectElement>('voice');
+    const voices = ptVoices();
+    sel.replaceChildren();
+    for (const v of voices) {
+      const o = document.createElement('option');
+      o.value = v.voiceURI;
+      o.textContent = `${v.name} (${v.lang})${v.localService ? '' : ' · precisa de internet'}`;
+      sel.append(o);
+    }
+    if (voices.some((v) => v.voiceURI === settings.voiceURI)) sel.value = settings.voiceURI;
+    $('voiceInfo').textContent = voices.length
+      ? 'Prefira uma voz sem a marca “precisa de internet”.'
+      : 'Nenhuma voz em português encontrada. Instale uma voz em português nas configurações do celular.';
+  }
+  onVoicesReady(() => {
+    if ($('settings').classList.contains('show')) fillVoices();
+    if (started && !ptVoices().length) status('Sem voz em português neste aparelho. Veja em Ajustes.');
+  });
+
+  $('testVoice').addEventListener('click', () => {
+    readForm();
+    speak('Olá. Esta é a minha voz.', settings.voiceURI);
+  });
+  $('camBtn').addEventListener('click', async () => {
+    if (camera?.running) stopCamera(); else await ensureCamera();
+  });
+  $('calBtn').addEventListener('click', () => { readForm(); void calibrate(); });
+  $('testBtn').addEventListener('click', () => { readForm(); void startTest(); });
+  $('resetBtn').addEventListener('click', () => {
+    settings = normalize({ ...DEFAULT_SETTINGS, gazeModel: settings.gazeModel });
+    fillForm();
+  });
+
+  // ---------- Início ----------
+  $('startBtn').addEventListener('click', async () => {
+    unlockAudio();
+    if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    try { await document.documentElement.requestFullscreen?.(); } catch { /* opcional */ }
+    try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
+    $('startOverlay').classList.remove('show');
+    started = true;
+    applyMode();
+    if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) void ensureCamera();
+    if (!ptVoices().length) status('Sem voz em português neste aparelho. Veja em Ajustes.');
+  });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && started) {
+      try { await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'); } catch { /* opcional */ }
+    }
+  });
+
+  render();
+}

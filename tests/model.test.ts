@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { AppState, DEFAULT_PHRASES, Effect, buttonsFor, initialState, reduce } from '../src/model';
+
+function press(state: AppState, corner: number): { state: AppState; effects: Effect[] } {
+  const b = buttonsFor(state, DEFAULT_PHRASES)[corner];
+  return reduce(state, b.action);
+}
+function pressAll(corners: number[], start = initialState()) {
+  let s = start;
+  const effects: Effect[] = [];
+  for (const c of corners) {
+    const r = press(s, c);
+    s = r.state;
+    effects.push(...r.effects);
+  }
+  return { state: s, effects };
+}
+
+describe('telas', () => {
+  it('toda tela tem quatro botões com rótulo', () => {
+    const screens: AppState['screen'][] = [
+      { name: 'home' }, { name: 'phrases' }, { name: 'category', cat: 'conforto' }, { name: 'write' },
+      { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'more' },
+      { name: 'yesno' }, { name: 'call' },
+    ];
+    for (const screen of screens) {
+      const bs = buttonsFor({ ...initialState(), screen }, DEFAULT_PHRASES);
+      expect(bs).toHaveLength(4);
+      bs.forEach((b) => expect(b.label.length).toBeGreaterThan(0));
+    }
+  });
+
+  it('Voltar fica sempre no canto inferior direito', () => {
+    expect(buttonsFor({ ...initialState(), screen: { name: 'phrases' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
+    expect(buttonsFor({ ...initialState(), screen: { name: 'yesno' } }, DEFAULT_PHRASES)[3].label).toBe('Voltar');
+  });
+
+  it('fala uma frase de Necessidades', () => {
+    const r = pressAll([0, 0, 0]);
+    expect(r.effects).toEqual([{ type: 'speak', text: 'Estou com sede.' }]);
+    expect(r.state.lastSpoken).toBe('Estou com sede.');
+  });
+
+  it('Sim ou não fala as três respostas', () => {
+    const yes = pressAll([2, 0]).effects;
+    const no = pressAll([2, 1]).effects;
+    const dunno = pressAll([2, 2]).effects;
+    expect([yes, no, dunno].map((e) => (e[0] as { text: string }).text)).toEqual(['Sim', 'Não', 'Não sei']);
+  });
+
+  it('Chamar toca o aviso e Parar desliga em qualquer canto', () => {
+    const r = pressAll([3]);
+    expect(r.effects).toEqual([{ type: 'alarmStart' }]);
+    for (let c = 0; c < 4; c++) {
+      const stop = press(r.state, c);
+      expect(stop.effects).toEqual([{ type: 'alarmStop' }]);
+      expect(stop.state.screen.name).toBe('home');
+    }
+  });
+});
+
+describe('escrita', () => {
+  // Escrever: 0 A-I, 1 J-R, 2 S-Ç, 3 Menu. Cada grupo: três trios. Cada trio: três letras.
+  const A = [0, 0, 0];
+  const G = [0, 2, 0];
+  const U = [2, 0, 2];
+
+  it('escreve e fala AGUA', () => {
+    const r = pressAll([1, ...A, ...G, ...U, ...A, 3, 2, 0]);
+    expect(r.state.text).toBe('AGUA');
+    expect(r.effects).toEqual([{ type: 'speak', text: 'agua' }]);
+  });
+
+  it('cada letra leva três escolhas e volta para Escrever', () => {
+    const r = pressAll([1, ...A]);
+    expect(r.state.screen.name).toBe('write');
+    expect(r.state.text).toBe('A');
+  });
+
+  it('chega no Ç', () => {
+    expect(pressAll([1, 2, 2, 2]).state.text).toBe('Ç');
+  });
+
+  it('espaço, apagar e limpar', () => {
+    let r = pressAll([1, ...A, 3, 0]);
+    expect(r.state.text).toBe('A ');
+    r = pressAll([3, 1], r.state);
+    expect(r.state.text).toBe('A');
+    expect(r.state.screen.name).toBe('menu');
+    r = pressAll([2, 1], r.state);
+    expect(r.state.text).toBe('');
+  });
+
+  it('Falar com texto vazio não faz nada', () => {
+    expect(pressAll([1, 3, 2, 0]).effects).toEqual([]);
+  });
+
+  it('Mais > Início volta para o começo mantendo o texto', () => {
+    const r = pressAll([1, ...A, 3, 2, 2]);
+    expect(r.state.screen.name).toBe('home');
+    expect(r.state.text).toBe('A');
+  });
+});

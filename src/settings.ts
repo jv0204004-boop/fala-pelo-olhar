@@ -1,0 +1,114 @@
+import { CATEGORIES, DEFAULT_PHRASES, Phrases } from './model';
+import type { Model } from './gaze';
+
+/** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
+export type InputMode = 'mouse' | 'scan' | 'gaze';
+
+export interface Settings {
+  phrases: Phrases;
+  voiceURI: string;
+  dwellMs: number;
+  scanMs: number;
+  inputMode: InputMode;
+  blinkMs: number;
+  /** Usar a piscada longa como escolha (precisa da câmera). */
+  blinkSelect: boolean;
+  gazeModel: Model | null;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  phrases: DEFAULT_PHRASES,
+  voiceURI: '',
+  dwellMs: 1500,
+  scanMs: 2000,
+  inputMode: 'mouse',
+  blinkMs: 800,
+  blinkSelect: true,
+  gazeModel: null,
+};
+
+export const KEY = 'olhar.ajustes.v1';
+
+export const LIMITS = {
+  dwellMs: { min: 500, max: 5000 },
+  scanMs: { min: 700, max: 6000 },
+  blinkMs: { min: 400, max: 3000 },
+};
+
+const clamp = (n: unknown, min: number, max: number, fallback: number): number =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+
+/** Junta o que foi salvo com os padrões, descartando valores inválidos. */
+export function normalize(raw: unknown): Settings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof Settings, unknown>>;
+  const phrases = structuredClone(DEFAULT_PHRASES);
+  const rp = (r.phrases && typeof r.phrases === 'object' ? r.phrases : {}) as Record<string, unknown>;
+  for (const cat of CATEGORIES) {
+    const list = rp[cat];
+    if (Array.isArray(list)) {
+      for (let i = 0; i < 3; i++) {
+        const t = list[i];
+        if (typeof t === 'string' && t.trim()) phrases[cat][i] = t.trim();
+      }
+    }
+  }
+  return {
+    phrases,
+    voiceURI: typeof r.voiceURI === 'string' ? r.voiceURI : '',
+    dwellMs: clamp(r.dwellMs, LIMITS.dwellMs.min, LIMITS.dwellMs.max, DEFAULT_SETTINGS.dwellMs),
+    scanMs: clamp(r.scanMs, LIMITS.scanMs.min, LIMITS.scanMs.max, DEFAULT_SETTINGS.scanMs),
+    inputMode: r.inputMode === 'scan' || r.inputMode === 'gaze' ? r.inputMode : 'mouse',
+    blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
+    blinkSelect: r.blinkSelect !== false,
+    gazeModel: validModel(r.gazeModel),
+  };
+}
+
+export interface Store {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** localStorage quando disponível; senão, memória (os ajustes somem ao fechar). */
+export function openStore(): { store: Store; persistent: boolean } {
+  try {
+    const ls = window.localStorage;
+    const probe = '__olhar_probe__';
+    ls.setItem(probe, '1');
+    ls.removeItem(probe);
+    return { store: ls, persistent: true };
+  } catch {
+    const mem = new Map<string, string>();
+    return {
+      store: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) },
+      persistent: false,
+    };
+  }
+}
+
+export function loadSettings(store: Store): Settings {
+  try {
+    const raw = store.getItem(KEY);
+    return normalize(raw ? JSON.parse(raw) : {});
+  } catch {
+    return normalize({});
+  }
+}
+
+export function saveSettings(store: Store, s: Settings): void {
+  try {
+    store.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* sem espaço ou bloqueado: segue só em memória */
+  }
+}
+
+function validModel(m: unknown): Model | null {
+  if (!m || typeof m !== 'object') return null;
+  const o = m as Model;
+  const okArr = (a: unknown): a is number[] => Array.isArray(a) && a.every((x) => typeof x === 'number' && Number.isFinite(x));
+  if (!Array.isArray(o.centroids) || o.centroids.length !== 5 || !o.centroids.every(okArr)) return null;
+  if (!okArr(o.scale) || o.scale.length !== o.centroids[0].length) return null;
+  const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 3;
+  return { centroids: o.centroids, scale: o.scale, maxDist };
+}

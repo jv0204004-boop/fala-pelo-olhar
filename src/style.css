@@ -1,0 +1,88 @@
+/*
+VOICE: calma e clínica; nada distrai de quatro escolhas.
+IDEA: prancha de comunicação de papel com quatro cartões, vista de longe.
+PICTURE: a própria prancha ocupa a tela inteira.
+COLOUR and TYPE: identidade 'janela calma': Noite, Céu, Sálvia, Coral, Ardósia; Luz só no foco; Atkinson Hyperlegible.
+LAYOUT: grade 2x2 sem rolagem; painel de descanso no meio; serve em retrato e paisagem.
+*/
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap');
+:root{--bg:#0E1A2B;--card:#2457D6;--back:#3B4A5E;--alert:#C7372C;--answer:#0E7A5A;--focus:#FFC83D;--ink:#fff;--panel:#08111D;--mist:#C9D4E3;
+  --gap:clamp(6px,1.6vmin,14px);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+  font:18px/1.4 'Atkinson Hyperlegible',system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+#app{position:fixed;inset:0;padding:max(var(--gap),env(safe-area-inset-top)) max(var(--gap),env(safe-area-inset-right)) max(var(--gap),env(safe-area-inset-bottom)) max(var(--gap),env(safe-area-inset-left))}
+#board{position:relative;height:100%;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:var(--gap)}
+.corner{position:relative;overflow:hidden;border:0;border-radius:clamp(14px,3vmin,28px);background:var(--card);color:var(--ink);
+  font-family:inherit;font-weight:700;font-size:clamp(26px,7.5vmin,72px);line-height:1.1;padding:4%;display:flex;cursor:pointer;
+  outline:0 solid var(--focus);outline-offset:-2px;transition:outline-width .12s}
+.corner span{position:relative;z-index:1;text-wrap:balance;overflow-wrap:anywhere}
+/* Rótulos ficam longe do centro, para o painel de descanso não cobrir. */
+.corner[data-i="0"]{align-items:flex-start;justify-content:flex-start;text-align:left}
+.corner[data-i="1"]{align-items:flex-start;justify-content:flex-end;text-align:right}
+.corner[data-i="2"]{align-items:flex-end;justify-content:flex-start;text-align:left}
+.corner[data-i="3"]{align-items:flex-end;justify-content:flex-end;text-align:right}
+.corner.letters{font-size:clamp(40px,13vmin,150px);letter-spacing:.08em}
+.corner.letter{font-size:clamp(64px,22vmin,240px)}
+.corner.phrase{font-size:clamp(20px,5vmin,48px)}
+.corner.back{background:var(--back)}
+.corner.alert{background:var(--alert)}
+.corner.answer{background:var(--answer)}
+.corner.focus{outline-width:clamp(6px,1.4vmin,12px)}
+.fill{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p,0)*100%);background:rgba(255,200,61,.42);pointer-events:none}
+.corner.picked{animation:pick .35s}
+@keyframes pick{from{filter:brightness(1.8)}to{filter:none}}
+#center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(52%,560px);min-height:22%;max-height:40%;
+  background:var(--panel);border:3px solid var(--back);border-radius:20px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;
+  box-shadow:0 0 0 var(--gap) var(--bg);z-index:2}
+#center .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#title{font-size:clamp(14px,2.6vmin,22px);color:var(--mist);font-weight:700}
+#gear{font:inherit;font-size:14px;padding:6px 10px;min-height:36px;border-radius:10px;border:1px solid var(--back);background:var(--bg);color:var(--mist)}
+#text{margin:0;font-size:clamp(20px,5vmin,44px);font-weight:700;overflow-wrap:anywhere;line-height:1.15;flex:1;overflow:hidden}
+#text.typing::after{content:'▍';color:var(--focus);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#status{margin:0;font-size:clamp(12px,2.2vmin,16px);color:var(--mist);min-height:1.2em}
+#eye{display:none;position:relative;align-self:center;width:64px;height:48px;border-radius:8px;overflow:hidden;border:2px solid #334155}
+#eye.on{display:block}
+#eye video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#blinkbar{position:absolute;left:0;bottom:0;height:5px;width:calc(var(--b,0)*100%);background:var(--focus)}
+.overlay{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(14,26,43,.96);padding:16px;overflow:auto}
+.overlay.show{display:flex}
+.card{color-scheme:light;background:#f8fafc;color:#0f172a;border-radius:20px;padding:22px;max-width:520px;width:100%;user-select:text}
+.card.wide{max-width:680px;align-self:flex-start}
+.card h1{margin:0 0 8px;font-size:clamp(30px,7vw,44px);line-height:1.05}
+.card h2{margin:0;font-size:26px}
+.warn{background:#fef3c7;border-radius:10px;padding:8px 12px}
+.small{font-size:14px;color:#475569}
+.primary,.btns button,#calCancel{font-family:inherit;font-weight:700;font-size:17px;min-height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--card);color:#fff;cursor:pointer}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.btns button{background:#e2e8f0;color:#0f172a;border:1px solid #94a3b8}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+.row.head{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:-22px;background:#f8fafc;padding:8px 0;z-index:1}
+fieldset{border:1px solid #cbd5e1;border-radius:14px;margin:14px 0;padding:10px 14px}
+legend{font-weight:700;padding:0 6px}
+label{display:block;margin:8px 0}
+.opt{display:flex;gap:10px;align-items:center;min-height:44px}
+.opt input{width:22px;height:22px}
+input[type=range]{width:100%;height:36px}
+input[type=text],select{width:100%;font-family:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid #94a3b8;margin-top:4px}
+.cat{font-weight:700;margin-top:10px}
+.overlay.dark{background:#000;flex-direction:column}
+#dot{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:var(--focus);box-shadow:0 0 0 10px rgba(255,200,61,.25);transition:left .5s,top .5s}
+#dot.collect{animation:pulse .8s infinite alternate}
+@keyframes pulse{to{transform:scale(.6)}}
+#calMsg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;text-align:center;font-size:clamp(18px,4vmin,30px);max-width:70%;pointer-events:none}
+#calMsg.low{top:auto;bottom:18%;transform:translateX(-50%)}
+#calCancel{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#334155}
+#calib.test{background:var(--bg)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Tela de início com a marca */
+#startOverlay{background:var(--bg)}
+.brand{background:none;color:var(--ink);text-align:center;max-width:460px}
+.brand .mark{width:clamp(120px,34vmin,200px);height:auto;display:block;margin:0 auto 18px}
+.brand h1{font-size:clamp(34px,9vw,52px);margin:0}
+.brand .tag{font-size:clamp(18px,4.6vw,22px);color:var(--mist);margin:6px 0 22px}
+.brand .warn{background:rgba(255,200,61,.12);color:var(--ink);border:1px solid rgba(255,200,61,.4);text-align:left;font-size:15px}
+.brand .primary{width:100%;min-height:64px;font-size:22px;border-radius:16px;margin-top:8px}
+.brand .small{color:var(--mist)}

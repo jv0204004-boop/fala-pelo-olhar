@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0E1A2B">
+<title>Fala pelo Olhar</title>
+<meta name="claude:search" content="Aplicativo de comunicação alternativa em que a pessoa escolhe frases e escreve olhando para quatro botões grandes nos cantos da tela. Funciona com toque, varredura com uma tecla ou piscada longa, e leitura do olhar pela câmera frontal. O texto escolhido é falado em voz alta.">
+<link rel="manifest" href="manifest.webmanifest">
+</head>
+<body>
+<div id="app">
+  <main id="board" aria-live="polite">
+    <button class="corner" data-i="0"><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="1"><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="2"><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="3"><span></span><i class="fill"></i></button>
+    <section id="center" aria-label="Área de descanso">
+      <div class="top">
+        <b id="title">Início</b>
+        <button id="gear" type="button" aria-label="Ajustes do cuidador">Ajustes</button>
+      </div>
+      <p id="text"></p>
+      <p id="status"></p>
+      <div id="eye"><video id="video" playsinline muted></video><i id="blinkbar"></i></div>
+    </section>
+  </main>
+</div>
+
+<div id="startOverlay" class="overlay show">
+  <div class="card brand">
+    <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="44" height="44" rx="10" fill="#2457D6"/><rect x="52" y="4" width="44" height="44" rx="10" fill="#2457D6"/><rect x="4" y="52" width="44" height="44" rx="10" fill="#2457D6"/><rect x="52" y="52" width="44" height="44" rx="10" fill="#2457D6"/><path d="M22 50 Q50 28 78 50 Q50 72 22 50Z" fill="#fff" stroke="#0E1A2B" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="#0E1A2B"/><circle cx="53" cy="47" r="2.6" fill="#FFC83D"/></svg>
+    <h1>Fala pelo Olhar</h1>
+    <p class="tag">Quatro escolhas. Um olhar.</p>
+    <p class="warn">Protótipo para testes acompanhados. Não substitui outro meio de pedir ajuda.</p>
+    <button id="startBtn" class="primary" type="button">Começar</button>
+    <p class="small">O cuidador toca em Começar para liberar o som e a voz.</p>
+  </div>
+</div>
+
+<div id="settings" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <form class="card wide" id="setForm">
+    <div class="row head"><h2 id="setTitle">Ajustes do cuidador</h2><button type="button" id="closeSet" class="primary">Fechar</button></div>
+
+    <fieldset><legend>Como a pessoa escolhe</legend>
+      <label class="opt"><input type="radio" name="mode" value="mouse"> Toque ou mouse parado sobre o botão</label>
+      <label class="opt"><input type="radio" name="mode" value="scan"> Varredura: os cantos acendem um por vez</label>
+      <label class="opt"><input type="radio" name="mode" value="gaze"> Olhar, pela câmera frontal</label>
+      <p class="small">Na varredura, escolha com a tecla de espaço, um toque em qualquer lugar ou a piscada longa.</p>
+    </fieldset>
+
+    <fieldset><legend>Câmera</legend>
+      <label class="opt"><input type="checkbox" id="blinkSelect"> Piscada longa também escolhe</label>
+      <label>Piscada longa: <output id="blinkOut"></output>
+        <input type="range" id="blinkMs" min="400" max="3000" step="100"></label>
+      <div class="btns">
+        <button type="button" id="camBtn">Ligar câmera</button>
+        <button type="button" id="calBtn">Calibrar olhar</button>
+        <button type="button" id="testBtn">Testar precisão</button>
+      </div>
+      <p class="small" id="camInfo"></p>
+    </fieldset>
+
+    <fieldset><legend>Tempos</legend>
+      <label>Tempo para escolher olhando: <output id="dwellOut"></output>
+        <input type="range" id="dwellMs" min="500" max="5000" step="100"></label>
+      <label>Velocidade da varredura: <output id="scanOut"></output>
+        <input type="range" id="scanMs" min="700" max="6000" step="100"></label>
+    </fieldset>
+
+    <fieldset><legend>Voz</legend>
+      <select id="voice"></select>
+      <div class="btns"><button type="button" id="testVoice">Testar voz</button></div>
+      <p class="small" id="voiceInfo"></p>
+    </fieldset>
+
+    <fieldset><legend>Frases</legend>
+      <div id="phraseFields"></div>
+    </fieldset>
+
+    <div class="btns"><button type="button" id="resetBtn">Restaurar padrões</button></div>
+    <p class="small" id="storeInfo"></p>
+    <p class="small">O vídeo da câmera é processado neste aparelho e nunca é gravado nem enviado.
+      O botão Chamar só toca um som aqui: ele não liga para ninguém.</p>
+  </form>
+</div>
+
+<div id="calib" class="overlay dark">
+  <div id="dot"></div>
+  <p id="calMsg"></p>
+  <button type="button" id="calCancel">Cancelar</button>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+// Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
+// Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
+// 2 = inferior esquerdo, 3 = inferior direito.
+
+export type CategoryId = 'necessidades' | 'conforto' | 'pessoas';
+
+export type Phrases = Record<CategoryId, [string, string, string]>;
+
+export const CATEGORY_LABELS: Record<CategoryId, string> = {
+  necessidades: 'Necessidades',
+  conforto: 'Conforto',
+  pessoas: 'Pessoas',
+};
+
+export const CATEGORIES: CategoryId[] = ['necessidades', 'conforto', 'pessoas'];
+
+export const DEFAULT_PHRASES: Phrases = {
+  necessidades: ['Estou com sede.', 'Estou com fome.', 'Preciso ir ao banheiro.'],
+  conforto: ['Estou com dor.', 'Quero mudar de posição.', 'Estou com frio.'],
+  pessoas: ['Quero companhia.', 'Quero descansar.', 'Obrigado.'],
+};
+
+export const LETTER_GROUPS: string[][] = [
+  ['ABC', 'DEF', 'GHI'],
+  ['JKL', 'MNO', 'PQR'],
+  ['STU', 'VWX', 'YZÇ'],
+];
+
+export type Screen =
+  | { name: 'home' }
+  | { name: 'phrases' }
+  | { name: 'category'; cat: CategoryId }
+  | { name: 'write' }
+  | { name: 'group'; group: number }
+  | { name: 'trio'; group: number; trio: number }
+  | { name: 'menu' }
+  | { name: 'more' }
+  | { name: 'yesno' }
+  | { name: 'call' };
+
+export interface AppState {
+  screen: Screen;
+  text: string;
+  /** Última frase falada, mostrada no centro. */
+  lastSpoken: string;
+}
+
+export type Action =
+  | { type: 'go'; screen: Screen }
+  | { type: 'say'; text: string }
+  | { type: 'letter'; letter: string }
+  | { type: 'space' }
+  | { type: 'erase' }
+  | { type: 'clear' }
+  | { type: 'speakText' }
+  | { type: 'call' }
+  | { type: 'stopCall' };
+
+export interface Button {
+  label: string;
+  action: Action;
+  /** Estilo visual opcional. */
+  kind?: 'back' | 'alert' | 'answer';
+}
+
+export type Effect =
+  | { type: 'speak'; text: string }
+  | { type: 'alarmStart' }
+  | { type: 'alarmStop' };
+
+export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '' });
+
+const go = (screen: Screen): Action => ({ type: 'go', screen });
+const back = (screen: Screen): Button => ({ label: 'Voltar', action: go(screen), kind: 'back' });
+
+export function groupLabel(group: number): string {
+  return LETTER_GROUPS[group].join('');
+}
+
+/** Os quatro botões da tela atual. */
+export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, Button, Button] {
+  const s = state.screen;
+  switch (s.name) {
+    case 'home':
+      return [
+        { label: 'Frases', action: go({ name: 'phrases' }) },
+        { label: 'Escrever', action: go({ name: 'write' }) },
+        { label: 'Sim ou não', action: go({ name: 'yesno' }) },
+        { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
+      ];
+    case 'phrases':
+      return [
+        ...CATEGORIES.map((cat) => ({ label: CATEGORY_LABELS[cat], action: go({ name: 'category', cat }) })),
+        back({ name: 'home' }),
+      ] as [Button, Button, Button, Button];
+    case 'category':
+      return [
+        ...phrases[s.cat].map((text) => ({ label: text, action: { type: 'say', text } as Action, kind: 'answer' as const })),
+        back({ name: 'phrases' }),
+      ] as [Button, Button, Button, Button];
+    case 'write':
+      return [
+        ...LETTER_GROUPS.map((_, group) => ({ label: groupLabel(group), action: go({ name: 'group', group }) })),
+        { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+      ] as [Button, Button, Button, Button];
+    case 'group':
+      return [
+        ...LETTER_GROUPS[s.group].map((trio, i) => ({
+          label: trio,
+          action: go({ name: 'trio', group: s.group, trio: i }),
+        })),
+        back({ name: 'write' }),
+      ] as [Button, Button, Button, Button];
+    case 'trio':
+      return [
+        ...[...LETTER_GROUPS[s.group][s.trio]].map((letter) => ({ label: letter, action: { type: 'letter', letter } as Action })),
+        back({ name: 'group', group: s.group }),
+      ] as [Button, Button, Button, Button];
+    case 'menu':
+      return [
+        { label: 'Espaço', action: { type: 'space' } },
+        { label: 'Apagar', action: { type: 'erase' } },
+        { label: 'Mais', action: go({ name: 'more' }) },
+        back({ name: 'write' }),
+      ];
+    case 'more':
+      return [
+        { label: 'Falar', action: { type: 'speakText' }, kind: 'answer' },
+        { label: 'Limpar', action: { type: 'clear' } },
+        { label: 'Início', action: go({ name: 'home' }) },
+        back({ name: 'menu' }),
+      ];
+    case 'yesno':
+      return [
+        { label: 'Sim', action: { type: 'say', text: 'Sim' }, kind: 'answer' },
+        { label: 'Não', action: { type: 'say', text: 'Não' }, kind: 'answer' },
+        { label: 'Não sei', action: { type: 'say', text: 'Não sei' }, kind: 'answer' },
+        back({ name: 'home' }),
+      ];
+    case 'call': {
+      const stop: Button = { label: 'Parar', action: { type: 'stopCall' }, kind: 'alert' };
+      return [stop, stop, stop, stop];
+    }
+  }
+}
+
+export function reduce(state: AppState, action: Action): { state: AppState; effects: Effect[] } {
+  switch (action.type) {
+    case 'go':
+      return { state: { ...state, screen: action.screen }, effects: [] };
+    case 'say':
+      return { state: { ...state, lastSpoken: action.text }, effects: [{ type: 'speak', text: action.text }] };
+    case 'letter':
+      return { state: { ...state, text: state.text + action.letter, screen: { name: 'write' } }, effects: [] };
+    case 'space':
+      return { state: { ...state, text: state.text + ' ', screen: { name: 'write' } }, effects: [] };
+    case 'erase':
+      return { state: { ...state, text: state.text.slice(0, -1) }, effects: [] };
+    case 'clear':
+      return { state: { ...state, text: '' }, effects: [] };
+    case 'speakText': {
+      const text = state.text.trim();
+      if (!text) return { state, effects: [] };
+      return { state: { ...state, lastSpoken: text }, effects: [{ type: 'speak', text: text.toLowerCase() }] };
+    }
+    case 'call':
+      return { state: { ...state, screen: { name: 'call' } }, effects: [{ type: 'alarmStart' }] };
+    case 'stopCall':
+      return { state: { ...state, screen: { name: 'home' } }, effects: [{ type: 'alarmStop' }] };
+  }
+}
+
+export const SCREEN_TITLES: Record<Screen['name'], string> = {
+  home: 'Início',
+  phrases: 'Frases',
+  category: 'Frases',
+  write: 'Escrever',
+  group: 'Escrever',
+  trio: 'Escrever',
+  menu: 'Menu da escrita',
+  more: 'Mais opções',
+  yesno: 'Sim ou não',
+  call: 'Chamando',
+};
