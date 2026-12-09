@@ -4,7 +4,7 @@ import { DwellTimer } from './dwell';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
-import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
+import { onSpeechReport, onVoicesReady, pickVoice, ptVoices, speak, voiceGender, unlockSpeech } from './speech';
 import { audioContext, startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, BlinkGesture, CENTER, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
@@ -915,10 +915,12 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     for (const v of voices) {
       const o = document.createElement('option');
       o.value = v.voiceURI;
-      o.textContent = `${v.name} (${v.lang})${v.localService ? '' : ' · precisa de internet'}`;
+      const g = voiceGender(v);
+      o.textContent = `${v.name} (${v.lang})${g === 'f' ? ' · feminina' : g === 'm' ? ' · masculina' : ''}${v.localService ? '' : ' · precisa de internet'}`;
       sel.append(o);
     }
-    if (voices.some((v) => v.voiceURI === settings.voiceURI)) sel.value = settings.voiceURI;
+    const cur = pickVoice(settings.voiceURI);
+    if (cur) sel.value = cur.voiceURI;
     const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     $('voiceInfo').textContent = voices.length
       ? (ios ? 'No iPhone, tire do modo silencioso e aumente o volume. ' : '') + 'Prefira uma voz sem a marca “precisa de internet”.'
@@ -970,8 +972,19 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       const voices = await listVoices(key);
       const ev = $<HTMLSelectElement>('elVoice');
       const keep = ev.value;
-      ev.replaceChildren(...voices.map((v) => { const o = document.createElement('option'); o.value = v.id; o.textContent = v.pt ? `${v.name} (português)` : v.name; return o; }));
-      if (voices.some((v) => v.id === keep)) ev.value = keep;
+      ev.replaceChildren(...voices.map((v) => {
+        const o = document.createElement('option'); o.value = v.id;
+        o.textContent = v.name + (v.female ? ' · feminina' : '') + (v.pt ? ' · português' : '');
+        return o;
+      }));
+      // Sem escolha anterior (ou se era masculina), já deixa a primeira feminina escolhida e salva.
+      const keepV = voices.find((v) => v.id === keep);
+      if (keepV && (keepV.female || !voices.some((v) => v.female))) ev.value = keep;
+      else if (voices.length) {
+        ev.value = voices[0].id;
+        settings = { ...settings, elKey: key, elVoice: voices[0].id };
+        saveSettings(store, settings);
+      }
       info.textContent = voices.length ? `${voices.length} vozes. Escolha uma e toque em Testar.` : 'Nenhuma voz na conta. Adicione uma em "Minhas vozes" no site.';
     } catch (err) {
       info.textContent = elevenErrorText(err).replace(' Usando a voz do celular.', '');

@@ -18,16 +18,39 @@ export const hasSpeech = (): boolean => typeof window !== 'undefined' && 'speech
 
 const norm = (lang: string) => lang.toLowerCase().replace('_', '-');
 
+// Nomes de vozes conhecidas (iPhone, Android/Chrome, Windows/Edge). A voz do app deve ser feminina.
+const FEMALE = /luciana|joana|catarina|francisca|thalita|maria|heloisa|leila|raquel|fernanda|camila|vit[oó]ria|yara|manuela|brenda|elza|giovanna|leticia|let[ií]cia|flo\b|grandma|sandy|shelley|google portugu[eê]s|female|feminin|-x-af[a-z]/i;
+const MALE = /felipe|daniel|ant[oô]nio|ricardo|duarte|cristiano|eddy|grandpa|reed|rocko|donato|fabio|f[aá]bio|julio|j[uú]lio|humberto|nicolau|valerio|\bmale\b|masculin/i;
+
+export type VoiceGender = 'f' | 'm' | '?';
+export function voiceGender(v: { name: string; voiceURI?: string }): VoiceGender {
+  const s = `${v.name} ${v.voiceURI ?? ''}`;
+  if (MALE.test(v.name)) return 'm';
+  if (FEMALE.test(s)) return 'f';
+  return '?';
+}
+
+/** Vozes em português: femininas do Brasil primeiro (Luciana no iPhone), masculinas por último. */
 export function ptVoices(): SpeechSynthesisVoice[] {
   if (!hasSpeech()) return [];
   const pt = speechSynthesis.getVoices().filter((v) => norm(v.lang).startsWith('pt'));
-  const rank = (v: SpeechSynthesisVoice) => (norm(v.lang) === 'pt-br' ? 0 : 2) + (v.localService ? 0 : 1);
+  const rank = (v: SpeechSynthesisVoice) => {
+    const g = voiceGender(v);
+    return (g === 'f' ? 0 : g === '?' ? 10 : 20)
+      + (norm(v.lang) === 'pt-br' ? 0 : 4)
+      + (/luciana/i.test(v.name) ? 0 : 1)
+      + (/premium|enhanced|melhorad|aprimorad/i.test(v.name) ? -0.5 : 0)
+      + (v.localService ? 0 : 2);
+  };
   return pt.sort((a, b) => rank(a) - rank(b));
 }
 
+/** A voz salva, se for feminina ou desconhecida; senão a primeira feminina. */
 export function pickVoice(uri: string): SpeechSynthesisVoice | null {
   const list = ptVoices();
-  return list.find((v) => v.voiceURI === uri) ?? list[0] ?? null;
+  const saved = list.find((v) => v.voiceURI === uri);
+  if (saved && voiceGender(saved) !== 'm') return saved;
+  return list[0] ?? null;
 }
 
 export function onVoicesReady(cb: () => void): void {

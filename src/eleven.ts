@@ -12,20 +12,23 @@ export const ELEVEN_MODELS: { id: ElevenModel; label: string }[] = [
   { id: 'eleven_multilingual_v2', label: 'Mais natural (Multilingual v2)' },
 ];
 
-export interface ElevenVoice { id: string; name: string; pt: boolean }
+export interface ElevenVoice { id: string; name: string; pt: boolean; female: boolean }
 
-/** Vozes da conta (as da Biblioteca precisam ser adicionadas em "Minhas vozes"). Português primeiro. */
+/** Vozes da conta (as da Biblioteca precisam ser adicionadas em "Minhas vozes"). Femininas em português primeiro. */
 export async function listVoices(key: string): Promise<ElevenVoice[]> {
   const res = await fetch(`${API}/v1/voices`, { headers: { 'xi-api-key': key } });
   if (!res.ok) throw Object.assign(new Error(`ElevenLabs ${res.status}`), { status: res.status });
-  const data = (await res.json()) as { voices?: { voice_id: string; name: string; labels?: Record<string, string>; verified_languages?: { language?: string }[] }[] };
+  const data = (await res.json()) as { voices?: { voice_id: string; name: string; labels?: Record<string, string | undefined>; verified_languages?: { language?: string }[] }[] };
   const voices = (data.voices ?? []).map((v) => {
     const labels = Object.values(v.labels ?? {}).join(' ').toLowerCase();
     const langs = (v.verified_languages ?? []).map((l) => l.language ?? '').join(' ').toLowerCase();
     const pt = /portugu|brazil|brasil|\bpt\b/.test(`${labels} ${langs} ${v.name.toLowerCase()}`);
-    return { id: v.voice_id, name: v.name, pt };
+    const female = /^(female|feminino|feminina|woman|mulher)$/.test((v.labels?.gender ?? '').toLowerCase());
+    return { id: v.voice_id, name: v.name, pt, female };
   });
-  return voices.sort((a, b) => Number(b.pt) - Number(a.pt) || a.name.localeCompare(b.name));
+  // Femininas em português primeiro, depois as outras femininas; masculinas por último.
+  const rank = (v: ElevenVoice) => (v.female ? 0 : 2) + (v.pt ? 0 : 1);
+  return voices.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 /** Áudios já gerados (frases repetidas tocam na hora e não gastam crédito de novo). */
