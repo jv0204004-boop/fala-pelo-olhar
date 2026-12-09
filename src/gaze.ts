@@ -18,7 +18,7 @@ const RIGHT_CHEEK = 454;
 /** Posição da cabeça na imagem, para avisar quando ela sai do lugar da calibração. */
 export interface Head { x: number; y: number; w: number }
 
-function eye(lm: Point[], e: typeof EYE_A): { h: number; v: number; open: number } {
+function eye(lm: Point[], e: typeof EYE_A): { h: number; v: number; open: number; up: number; down: number } {
   const o = lm[e.outer], i = lm[e.inner], c = lm[e.iris], t = lm[e.top], b = lm[e.bottom];
   const dx = i.x - o.x, dy = i.y - o.y;
   const len2 = dx * dx + dy * dy || 1e-6;
@@ -28,7 +28,11 @@ function eye(lm: Point[], e: typeof EYE_A): { h: number; v: number; open: number
   const h = ((c.x - o.x) * dx + (c.y - o.y) * dy) / len2;
   const v = ((c.y - o.y) * dx - (c.x - o.x) * dy) / len2;
   const open = Math.hypot(b.x - t.x, b.y - t.y) / len;
-  return { h, v, open };
+  // Distância da íris até cada pálpebra. Olhando para baixo, a pálpebra de cima desce junto
+  // e cobre a íris; essas distâncias continuam mudando quando a íris some em parte.
+  const up = Math.hypot(c.x - t.x, c.y - t.y) / len;
+  const down = Math.hypot(c.x - b.x, c.y - b.y) / len;
+  return { h, v, open, up, down };
 }
 
 export function blendshapeMap(cats: Category[] | undefined): Record<string, number> {
@@ -81,7 +85,56 @@ export function features(lm: Point[], bs: Record<string, number>, matrix?: numbe
     pitch,
     head.x,
     head.y,
+    (a.up + b.up) / 2,
+    (a.down + b.down) / 2,
   ];
+}
+
+/** Quantos sinais tem cada quadro. Calibrações com outro número são descartadas. */
+export const FEATURE_DIM = 11;
+
+/**
+ * Filtro 1 euro (Casiez et al., CHI 2012): suaviza muito com o olhar parado e quase
+ * não atrasa num movimento rápido. A velocidade é medida em "larguras entre cantos"
+ * por segundo, para valer igual em todos os sinais.
+ */
+export class OneEuro {
+  private x: number[] | null = null;
+  private dx: number[] = [];
+  private t = 0;
+  constructor(public minCutoff = 1.5, public beta = 1, public dCutoff = 1) {}
+  private static alpha(cutoff: number, dt: number): number {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+  filter(v: number[], now: number, scale?: number[]): number[] {
+    if (!this.x || now <= this.t) {
+      this.x = [...v]; this.dx = v.map(() => 0); this.t = now;
+      return [...v];
+    }
+    const dt = Math.min(0.5, (now - this.t) / 1000);
+    this.t = now;
+    const ad = OneEuro.alpha(this.dCutoff, dt);
+    this.x = v.map((val, i) => {
+      const prev = this.x![i];
+      const d = (val - prev) / dt;
+      this.dx[i] = this.dx[i] + ad * (d - this.dx[i]);
+      const s = scale?.[i] || 1;
+      const cutoff = this.minCutoff + this.beta * Math.abs(this.dx[i]) / s;
+      return prev + OneEuro.alpha(cutoff, dt) * (val - prev);
+    });
+    return [...this.x];
+  }
+  reset(): void { this.x = null; }
+}
+
+/** Distância entre o canto mais alto e o mais baixo de cada sinal (escala do filtro). */
+export function featureScale(m: Model | null | undefined): number[] | undefined {
+  if (!m) return undefined;
+  return m.centroids[0].map((_, d) => {
+    const vals = m.centroids.map((c) => c[d]);
+    return Math.max(...vals) - Math.min(...vals) || 1;
+  });
 }
 
 export interface Model {
@@ -97,6 +150,10 @@ export interface Model {
   blinkBase?: number[];
   /** Ajuste por classe, descontado da distância: puxa a decisão a favor de um canto que o modelo erra. */
   bias?: number[];
+  /** Quantas escolhas já ajustaram este modelo durante o uso. */
+  adapted?: number;
+  /** Acerto por canto (%) no fim da calibração: sup. esq., sup. dir., inf. esq., inf. dir., centro. */
+  summary?: number[];
 }
 
 /** Mediana simples. */
@@ -285,9 +342,14 @@ export class GazeSmoother {
   private since = 0;
   private stable: number | null = null;
 
+  private euro = new OneEuro();
+  /** Escala dos sinais (da calibração) para o filtro 1 euro. */
+  scale: number[] | undefined;
+
   constructor(private alpha = 0.35, private confirmMs = 180, private window = 5) {}
 
-  smooth(v: number[]): number[] {
+  /** Com o horário do quadro usa o filtro 1 euro; sem ele, a média exponencial fixa. */
+  smooth(v: number[], now?: number): number[] {
     this.recent.push(v);
     if (this.recent.length > this.window) this.recent.shift();
     const med = v.map((_, i) => median(this.recent.map((r) => r[i])));
@@ -300,6 +362,10 @@ export class GazeSmoother {
       };
       this.spikes.push(dev(0) || dev(1));
       if (this.spikes.length > 90) this.spikes.shift();
+    }
+    if (now !== undefined) {
+      this.ema = this.euro.filter(med, now, this.scale);
+      return this.ema;
     }
     this.ema = this.ema ? this.ema.map((e, i) => e + this.alpha * (med[i] - e)) : [...med];
     return this.ema;
@@ -321,6 +387,7 @@ export class GazeSmoother {
 
   reset(): void {
     this.ema = null; this.recent = []; this.spikes = []; this.candidate = null; this.since = 0; this.stable = null;
+    this.euro.reset();
   }
 }
 
@@ -430,4 +497,18 @@ export class BlinkGesture {
   reset(): void {
     this.closed = false; this.count = 0;
   }
+}
+
+/**
+ * Recalibração durante o uso: move um pouco o centro de um canto na direção do olhar
+ * registrado numa escolha que a pessoa não corrigiu. Devolve um modelo novo, ou o mesmo
+ * se as amostras parecerem lixo (longe demais de tudo).
+ */
+export function adaptModel(m: Model, k: number, samples: number[][], rate = 0.08): Model {
+  if (samples.length < 3 || k < 0 || k >= m.centroids.length) return m;
+  const dim = m.centroids[k].length;
+  const avg = Array.from({ length: dim }, (_, d) => median(samples.map((s) => s[d])));
+  if (!(distance(m, avg, k) <= m.maxDist)) return m;
+  const centroids = m.centroids.map((c, j) => (j === k ? c.map((x, d) => x + rate * (avg[d] - x)) : c));
+  return { ...m, centroids, adapted: (m.adapted ?? 0) + 1 };
 }

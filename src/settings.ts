@@ -1,5 +1,5 @@
 import { CATEGORIES, DEFAULT_PHRASES, Phrases } from './model';
-import type { Model } from './gaze';
+import { FEATURE_DIM, type Model } from './gaze';
 import type { AiModel } from './ai';
 
 /** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
@@ -146,6 +146,8 @@ function validModel(m: unknown): Model | null {
   const okArr = (a: unknown): a is number[] => Array.isArray(a) && a.every((x) => typeof x === 'number' && Number.isFinite(x));
   if (!Array.isArray(o.centroids) || o.centroids.length !== 5 || !o.centroids.every(okArr)) return null;
   const dim = o.centroids[0].length;
+  // Calibração feita com outros sinais (versão antiga do app): precisa calibrar de novo.
+  if (dim !== FEATURE_DIM) return null;
   if (!o.centroids.every((c) => c.length === dim)) return null;
   if (!Array.isArray(o.inv) || o.inv.length !== dim || !o.inv.every((r) => okArr(r) && r.length === dim)) return null;
   const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 4;
@@ -153,7 +155,9 @@ function validModel(m: unknown): Model | null {
   const head = h && [h.x, h.y, h.w].every((x) => typeof x === 'number' && Number.isFinite(x)) ? { x: h.x, y: h.y, w: h.w } : undefined;
   const blinkBase = Array.isArray(o.blinkBase) && o.blinkBase.length === 5 && okArr(o.blinkBase) ? o.blinkBase : undefined;
   const bias = Array.isArray(o.bias) && o.bias.length === 5 && okArr(o.bias) ? o.bias : undefined;
-  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase, bias };
+  const adapted = typeof o.adapted === 'number' && o.adapted >= 0 ? Math.floor(o.adapted) : undefined;
+  const summary = Array.isArray(o.summary) && o.summary.length === 5 && okArr(o.summary) ? o.summary : undefined;
+  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase, bias, adapted, summary };
 }
 
 export function profileKey(glasses: boolean, landscape: boolean): string {

@@ -6,9 +6,10 @@ import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, BlinkGesture, CENTER, closeThreshold, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
+import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage, saveTest, saveUsage, testLines, usageLines } from './stats';
 
 {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -175,6 +176,8 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     }
     const b = buttons[i];
     if (!b) return;
+    const t = b.action.type;
+    noteChoice(i, t === 'erase' || t === 'clear' || (t === 'go' && b.kind === 'back' && b.label === 'Voltar'));
     const r = reduce(state, b.action);
     state = r.state;
     r.effects.forEach(run);
@@ -262,6 +265,7 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
   }
   function undoStep(): void {
     if (!started) return;
+    noteChoice(-1, true);
     confirmSound(false);
     if (isDuo()) {
       if (state.screen.name === 'call') {
@@ -283,6 +287,40 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
   let lastCls: number | null = CENTER;
   let calThr = 0.5;
   let lastFrameAt = 0;
+
+  // ---------- Recalibração com o uso e acerto real ----------
+  // Cada escolha com o olhar guarda os sinais de pouco antes dela. Se a pessoa não corrigir
+  // em 4 s (duas piscadas, Apagar ou Voltar), o canto escolhido se ajusta um pouco a eles.
+  const featLog: { t: number; v: number[] }[] = [];
+  let pending: { k: number; samples: number[][]; timer: number } | null = null;
+  let usage = loadUsage(store);
+  let lastChoice: { k: number; at: number } | null = null;
+  function noteChoice(k: number, isCorrection: boolean): void {
+    const now = performance.now();
+    // Uma correção logo depois de uma escolha marca a escolha anterior como erro.
+    if (isCorrection) {
+      if (pending) { clearTimeout(pending.timer); pending = null; }
+      if (lastChoice && now - lastChoice.at < 4000) { usage.corrected[lastChoice.k]++; saveUsage(store, usage); lastChoice = null; }
+    }
+    if (settings.inputMode !== 'gaze' || test || isDuo() || !settings.gazeModel || k > 3) return;
+    usage.chosen[k]++;
+    saveUsage(store, usage);
+    if (isCorrection) return;
+    lastChoice = { k, at: now };
+    // Sinais de 700 a 150 ms antes da escolha (na piscada, antes de os olhos fecharem).
+    const end = (blinkMode() && gesture.closedAt ? gesture.closedAt : now) - 150;
+    const samples = featLog.filter((e) => e.t >= end - 550 && e.t <= end).map((e) => e.v);
+    if (pending) clearTimeout(pending.timer);
+    pending = {
+      k, samples,
+      timer: window.setTimeout(() => {
+        if (!pending || !settings.gazeModel) return;
+        const m = adaptModel(settings.gazeModel, pending.k, pending.samples);
+        pending = null;
+        if (m !== settings.gazeModel) { settings = storeModel(settings, m); saveSettings(store, settings); }
+      }, 4000),
+    };
+  }
   const headSum: Head[] = [];
   let lastHeadCheck = 0;
   let headMsg = '';
@@ -346,8 +384,11 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     }
     // Quadros de olhos fechados não entram na média do olhar.
     if (b.closed) { frameHook?.(f, null); gazeTarget = null; return; }
-    const v = smoother.smooth(f.features);
+    smoother.scale = featureScale(settings.gazeModel);
+    const v = smoother.smooth(f.features, f.now);
     frameHook?.(f, v);
+    featLog.push({ t: f.now, v: [...v] });
+    while (featLog.length && f.now - featLog[0].t > 2500) featLog.shift();
     if (settings.inputMode === 'gaze' && settings.gazeModel) {
       gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
       lastCls = gazeTarget ?? CENTER;
@@ -616,6 +657,7 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
       return Math.round(pointAccuracy(model!, ss, k) * 100);
     });
     const worst = Math.min(...perCorner.slice(0, 4));
+    model.summary = perCorner;
     msg.className = '';
     msg.innerHTML = '';
     const title = document.createElement('b');
@@ -647,7 +689,15 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- Teste de precisão ----------
-  let test: { trial: number; total: number; hits: number; target: number; timer?: number } | null = null;
+  let test: { trial: number; total: number; hits: number; target: number; timer?: number; order: number[]; result: TestResult } | null = null;
+  /** 20 alvos, 5 por canto, em ordem embaralhada sem repetir o mesmo canto seguido. */
+  function testOrder(): number[] {
+    for (;;) {
+      const a = [0, 1, 2, 3].flatMap((k) => [k, k, k, k, k]);
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      if (a.every((x, i) => i === 0 || x !== a[i - 1])) return a;
+    }
+  }
   function testButtons(): Button[] {
     return [0, 1, 2, 3].map((i) =>
       i === test!.target
@@ -658,16 +708,21 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     if (!test) return;
     if (test.trial >= test.total) return finishTest();
     test.trial++;
-    let t: number;
-    do t = Math.floor(Math.random() * 4); while (t === test.target);
-    test.target = t;
+    test.target = test.order[test.trial - 1];
     clearTimeout(test.timer);
-    test.timer = window.setTimeout(() => nextTarget(), 8000);
+    // Sem escolha em 8 s: conta como "nenhum" para este alvo.
+    test.timer = window.setTimeout(() => { if (test) { recordTest(test.target, 4); nextTarget(); } }, 8000);
     render();
+  }
+  function recordTest(target: number, chosen: number): void {
+    if (!test) return;
+    test.result.total[target]++;
+    test.result.confusion[target][chosen]++;
+    if (chosen === target) { test.hits++; test.result.hits[target]++; }
   }
   function testChoose(i: number): void {
     if (!test) return;
-    if (i === test.target) test.hits++;
+    recordTest(test.target, i);
     nextTarget();
   }
   async function startTest(): Promise<void> {
@@ -676,14 +731,15 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     settings.inputMode = 'gaze';
     applyMode();
     closeSettings();
-    test = { trial: 0, total: 20, hits: 0, target: -1 };
+    test = { trial: 0, total: 20, hits: 0, target: -1, order: testOrder(), result: emptyTest() };
     nextTarget();
   }
   function finishTest(): void {
     if (!test) return;
     clearTimeout(test.timer);
-    const { hits, total } = test;
+    const { hits, total, result } = test;
     test = null;
+    saveTest(store, result);
     render();
     const ok = hits >= 18;
     state = { ...state, lastSpoken: `Teste: ${hits} de ${total}.` };
@@ -745,6 +801,7 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     am.replaceChildren(...AI_MODELS.map((m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; return o; }));
     am.value = settings.aiModel;
     $('aiInfo').textContent = settings.aiKey ? 'IA ligada.' : 'IA desligada (sem chave).';
+    fillPrecision();
     document.querySelectorAll<HTMLInputElement>('input[name=blinkFirm]').forEach((r) => { r.checked = (r.value === 'firme') === settings.blinkFirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
@@ -839,6 +896,36 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     else if ($('status').textContent === noVoice && ptVoices().length) status('');
   });
 
+  // ---------- Precisão: resumo nos Ajustes e relatório para copiar ----------
+  function precisionReport(): string[] {
+    const m = settings.gazeModel;
+    const lines: string[] = [];
+    lines.push(`Perfil: ${settings.glasses ? 'com' : 'sem'} óculos, celular ${settings.landscape ? 'deitado' : 'em pé'}; escolha: ${settings.confirm === 'blink' ? 'olhar e piscar' : 'só olhar'}; tela: ${settings.layout === 'duo' ? 'esquerda e direita' : 'quatro cantos'}.`);
+    if (m?.summary) lines.push(`Calibração (acerto por canto): ${['sup. esq.', 'sup. dir.', 'inf. esq.', 'inf. dir.', 'centro'].map((n, k) => `${n} ${m.summary![k]}%`).join(', ')}.`);
+    else lines.push(m ? 'Calibração sem resumo (feita numa versão anterior).' : 'Sem calibração neste perfil.');
+    if (m) lines.push(`Ajustes automáticos com o uso: ${m.adapted ?? 0}.`);
+    const t = loadTest(store);
+    if (t) {
+      lines.push(`Último teste (${t.date}): ${testLines(t).join('; ')}.`);
+      const c = confusionLines(t);
+      if (c.length) lines.push(`Erros do teste: ${c.join('; ')}.`);
+    } else lines.push('Nenhum teste de precisão feito ainda.');
+    lines.push(`Uso desde ${usage.since}: ${usageLines(usage).join('; ')}.`);
+    if (camera?.running) lines.push(`Câmera: ${camera.fps} quadros/s, ${camera.delegate === 'GPU' ? 'placa de vídeo' : 'processador'}${camera.errors ? `, ${camera.errors} erros` : ''}.`);
+    lines.push(`Aparelho: ${navigator.userAgent.replace(/\s+/g, ' ').slice(0, 140)}.`);
+    return lines;
+  }
+  function fillPrecision(): void {
+    const box = $('precInfo');
+    box.replaceChildren(...precisionReport().slice(0, -1).map((l) => { const p = document.createElement('p'); p.textContent = l; return p; }));
+  }
+  $('testBtn2').addEventListener('click', () => { readForm(); void startTest(); });
+  $('copyReport').addEventListener('click', async () => {
+    const text = 'Relatório de precisão do Fala pelo Olhar\n' + precisionReport().map((l) => `- ${l}`).join('\n');
+    try { await navigator.clipboard.writeText(text); $('copyInfo').textContent = 'Copiado. Cole na conversa para enviar.'; }
+    catch { $('copyInfo').textContent = 'Não deu para copiar sozinho: segure o dedo no texto acima e copie.'; }
+  });
+  $('resetUsage').addEventListener('click', () => { usage = emptyUsage(); saveUsage(store, usage); fillPrecision(); });
   $('aiTest').addEventListener('click', async () => {
     readForm();
     const info = $('aiInfo');

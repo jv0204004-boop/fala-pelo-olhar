@@ -88,7 +88,9 @@ describe('ajustes', () => {
 
 describe('perfis com e sem óculos', async () => {
   const { setGlasses, storeModel } = await import('../src/settings');
-  const fake = (n: number) => ({ centroids: [[n], [n], [n], [n], [n]], inv: [[1]], maxDist: 4 });
+  const row = (n: number) => Array.from({ length: 11 }, () => n);
+  const eye11 = Array.from({ length: 11 }, (_, i) => Array.from({ length: 11 }, (_, j) => (i === j ? 1 : 0)));
+  const fake = (n: number) => ({ centroids: [row(n), row(n), row(n), row(n), row(n)], inv: eye11, maxDist: 4 });
 
   it('cada perfil guarda a sua calibração', () => {
     let s = normalize({});
@@ -112,7 +114,9 @@ describe('perfis com e sem óculos', async () => {
 
 describe('celular em pé e deitado', async () => {
   const { setProfile, storeModel } = await import('../src/settings');
-  const fake = (n: number) => ({ centroids: [[n], [n], [n], [n], [n]], inv: [[1]], maxDist: 4 });
+  const row = (n: number) => Array.from({ length: 11 }, () => n);
+  const eye11 = Array.from({ length: 11 }, (_, i) => Array.from({ length: 11 }, (_, j) => (i === j ? 1 : 0)));
+  const fake = (n: number) => ({ centroids: [row(n), row(n), row(n), row(n), row(n)], inv: eye11, maxDist: 4 });
   it('cada posição tem a sua calibração e a posição não é guardada', () => {
     let s = storeModel(normalize({}), fake(1));
     s = setProfile(s, false, true);

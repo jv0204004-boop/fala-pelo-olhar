@@ -57,7 +57,9 @@ describe('calibração do olhar', () => {
 
   it('o modelo sobrevive a guardar e ler', () => {
     const r = rng(9);
-    const model = train(MEANS.map((_, k) => Array.from({ length: 30 }, () => sample(k, r))), { x: 0.5, y: 0.5, w: 0.3 });
+    // Completa até o número de sinais do app (as calibrações de outro tamanho são descartadas).
+    const pad = (v: number[]) => [...v, ...Array.from({ length: 11 - v.length }, () => 0.5 + 0.01 * r())];
+    const model = train(MEANS.map((_, k) => Array.from({ length: 30 }, () => pad(sample(k, r)))), { x: 0.5, y: 0.5, w: 0.3 });
     const back = normalize(JSON.parse(JSON.stringify({ gazeModel: model }))).gazeModel;
     expect(back).toEqual(model);
   });
