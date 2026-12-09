@@ -5,10 +5,11 @@ import { DuoPicker, duoItems, sideOf } from './duo';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
-import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
+import { audioContext, startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
 import { BlinkDetector, BlinkGesture, CENTER, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
+import { ELEVEN_MODELS, elevenErrorText, elevenSpeak, listVoices, prefetch } from './eleven';
 import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage, saveTest, saveUsage, testLines, usageLines } from './stats';
 
 {
@@ -184,8 +185,25 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     render();
   }
 
+  // ---------- Voz: ElevenLabs (se configurada) ou a voz do aparelho ----------
+  const useEleven = () => !!(settings.elKey && settings.elVoice);
+  let elWarned = false;
+  function say(text: string): void {
+    const ctx = useEleven() ? audioContext() : null;
+    if (!ctx) { speak(text, settings.voiceURI); return; }
+    elevenSpeak(ctx, text, settings.elKey, settings.elVoice, settings.elModel).catch((err) => {
+      speak(text, settings.voiceURI);
+      if (!elWarned) { elWarned = true; status(elevenErrorText(err)); }
+    });
+  }
+  function prefetchPhrases(): void {
+    if (!useEleven()) return;
+    const texts = [...Object.values(settings.phrases).flat(), 'Sim', 'Não', 'Não sei'];
+    prefetch(texts, settings.elKey, settings.elVoice, settings.elModel);
+  }
+
   function run(e: Effect): void {
-    if (e.type === 'speak') speak(e.text, settings.voiceURI);
+    if (e.type === 'speak') say(e.text);
     else if (e.type === 'alarmStart') startAlarm();
     else if (e.type === 'alarmStop') stopAlarm();
   }
@@ -567,7 +585,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       + (settings.glasses ? ' De óculos: confira se não há reflexo de luz nas lentes.' : '');
     dot.className = ''; dot.textContent = '';
     dot.style.left = '50%'; dot.style.top = '50%';
-    speak('Olhe para o ponto amarelo.', settings.voiceURI);
+    say('Olhe para o ponto amarelo.');
     await wait(3000);
     msg.textContent = '';
 
@@ -775,6 +793,8 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     if ($('settings').classList.contains('show')) readForm();
     saveSettings(store, settings);
     aiFor = ''; aiCache.clear();
+    elWarned = false;
+    if (started) prefetchPhrases();
     $('settings').classList.remove('show');
     duo.reset(duoItems(settings.phrases));
     applyMode();
@@ -802,6 +822,17 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     am.value = settings.aiModel;
     $('aiInfo').textContent = settings.aiKey ? 'IA ligada.' : 'IA desligada (sem chave).';
     fillPrecision();
+    $<HTMLInputElement>('elKey').value = settings.elKey;
+    const em = $<HTMLSelectElement>('elModel');
+    em.replaceChildren(...ELEVEN_MODELS.map((m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; return o; }));
+    em.value = settings.elModel;
+    const ev = $<HTMLSelectElement>('elVoice');
+    if (settings.elVoice && ![...ev.options].some((o) => o.value === settings.elVoice)) {
+      const o = document.createElement('option'); o.value = settings.elVoice; o.textContent = 'Voz escolhida antes';
+      ev.append(o);
+    }
+    ev.value = settings.elVoice;
+    $('elInfo').textContent = useEleven() ? 'Voz da ElevenLabs ligada.' : 'Usando a voz do celular.';
     document.querySelectorAll<HTMLInputElement>('input[name=blinkFirm]').forEach((r) => { r.checked = (r.value === 'firme') === settings.blinkFirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
@@ -847,6 +878,9 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       confirm: (f.querySelector('input[name=confirm]:checked') as HTMLInputElement | null)?.value,
       blinkFirm: (f.querySelector('input[name=blinkFirm]:checked') as HTMLInputElement | null)?.value === 'firme',
       aiKey: $<HTMLInputElement>('aiKey').value,
+      elKey: $<HTMLInputElement>('elKey').value,
+      elVoice: $<HTMLSelectElement>('elVoice').value,
+      elModel: $<HTMLSelectElement>('elModel').value,
       writeLayout: (f.querySelector('input[name=writeLayout]:checked') as HTMLInputElement | null)?.value,
       aiModel: $<HTMLSelectElement>('aiModel').value,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
@@ -926,6 +960,37 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     catch { $('copyInfo').textContent = 'Não deu para copiar sozinho: segure o dedo no texto acima e copie.'; }
   });
   $('resetUsage').addEventListener('click', () => { usage = emptyUsage(); saveUsage(store, usage); fillPrecision(); });
+  $('elLoad').addEventListener('click', async () => {
+    const key = $<HTMLInputElement>('elKey').value.trim();
+    const info = $('elInfo');
+    if (!key) { info.textContent = 'Cole a chave primeiro.'; return; }
+    info.textContent = 'Buscando vozes…';
+    try {
+      const voices = await listVoices(key);
+      const ev = $<HTMLSelectElement>('elVoice');
+      const keep = ev.value;
+      ev.replaceChildren(...voices.map((v) => { const o = document.createElement('option'); o.value = v.id; o.textContent = v.pt ? `${v.name} (português)` : v.name; return o; }));
+      if (voices.some((v) => v.id === keep)) ev.value = keep;
+      info.textContent = voices.length ? `${voices.length} vozes. Escolha uma e toque em Testar.` : 'Nenhuma voz na conta. Adicione uma em "Minhas vozes" no site.';
+    } catch (err) {
+      info.textContent = elevenErrorText(err).replace(' Usando a voz do celular.', '');
+    }
+  });
+  $('elTest').addEventListener('click', async () => {
+    readForm();
+    unlockAudio();
+    const info = $('elInfo');
+    const ctx = audioContext();
+    if (!settings.elKey || !settings.elVoice || !ctx) { info.textContent = 'Cole a chave, busque as vozes e escolha uma.'; return; }
+    info.textContent = 'Testando…';
+    const t0 = performance.now();
+    try {
+      await elevenSpeak(ctx, 'Olá. Esta é a minha nova voz.', settings.elKey, settings.elVoice, settings.elModel);
+      info.textContent = `Funcionou: o áudio chegou em ${((performance.now() - t0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s.`;
+    } catch (err) {
+      info.textContent = elevenErrorText(err);
+    }
+  });
   $('aiTest').addEventListener('click', async () => {
     readForm();
     const info = $('aiInfo');
@@ -979,6 +1044,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     safe(() => document.documentElement.requestFullscreen?.());
     safe(() => (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<unknown> } }).wakeLock?.request('screen'));
     safe(applyMode);
+    safe(prefetchPhrases);
     if (settings.inputMode === 'gaze' && !settings.gazeModel) {
       // Primeira vez: calibra direto, sem precisar abrir os ajustes.
       void calibrate();

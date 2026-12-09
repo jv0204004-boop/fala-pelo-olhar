@@ -1,6 +1,7 @@
 import { CATEGORIES, DEFAULT_PHRASES, Phrases } from './model';
 import { FEATURE_DIM, type Model } from './gaze';
 import type { AiModel } from './ai';
+import type { ElevenModel } from './eleven';
 
 /** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
 export type InputMode = 'mouse' | 'scan' | 'gaze';
@@ -24,6 +25,10 @@ export interface Settings {
   aiModel: AiModel;
   /** freq: letras mais usadas primeiro (2 olhadas); abc: grupos em ordem alfabética (3 olhadas). */
   writeLayout: 'freq' | 'abc';
+  /** Voz da ElevenLabs: chave (vazia = voz do aparelho), voz e modelo. */
+  elKey: string;
+  elVoice: string;
+  elModel: ElevenModel;
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -49,6 +54,9 @@ export const DEFAULT_SETTINGS: Settings = {
   aiKey: '',
   aiModel: 'claude-opus-5-5',
   writeLayout: 'freq',
+  elKey: '',
+  elVoice: '',
+  elModel: 'eleven_flash_v2_5',
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -93,6 +101,9 @@ export function normalize(raw: unknown): Settings {
     aiKey: typeof r.aiKey === 'string' ? r.aiKey.trim() : '',
     aiModel: r.aiModel === 'claude-haiku-5-5' ? 'claude-haiku-5-5' : 'claude-opus-5-5',
     writeLayout: r.writeLayout === 'abc' ? 'abc' : 'freq',
+    elKey: typeof r.elKey === 'string' ? r.elKey.trim() : '',
+    elVoice: typeof r.elVoice === 'string' ? r.elVoice : '',
+    elModel: r.elModel === 'eleven_multilingual_v2' ? 'eleven_multilingual_v2' : 'eleven_flash_v2_5',
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     ...models(r),

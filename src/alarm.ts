@@ -57,3 +57,11 @@ export function tick(ok = true): void {
   o.stop(t + 0.16);
   try { navigator.vibrate?.(ok ? 30 : [60, 60, 60]); } catch { /* sem vibração */ }
 }
+
+/** O contexto de áudio já liberado pelo toque em Começar (para tocar vozes sem toque). */
+export function audioContext(): AudioContext | null {
+  try {
+    ctx ??= new AudioContext();
+  } catch { return null; }
+  return ctx;
+}
