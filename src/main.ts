@@ -2,6 +2,7 @@ import './style.css';
 import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
 import { DwellTimer } from './dwell';
 import { DuoPicker, duoItems, sideOf } from './duo';
+import { emptyLearned, learnedLines, loadLearned, saveLearned } from './learn';
 import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, pickVoice, ptVoices, speak, voiceGender, unlockSpeech } from './speech';
@@ -18,10 +19,12 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   const { store, persistent } = openStore();
   const isLandscape = () => innerWidth > innerHeight;
   let settings: Settings = setProfile(loadSettings(store), loadSettings(store).glasses, isLandscape());
-  let state: AppState = initialState();
+  let state: AppState = { ...initialState(), learned: loadLearned(store) };
+  let savedLearned = state.learned;
   let buttons: Button[] = [];
   let started = false;
-  const duo = new DuoPicker(duoItems(settings.phrases));
+  const duoAll = () => duoItems(settings.phrases, state.learned.slots.filter(Boolean));
+  const duo = new DuoPicker(duoAll());
   let duoLastAt = 0;
   const isDuo = () => settings.layout === 'duo' && !test;
 
@@ -54,6 +57,11 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   }
 
   function render(): void {
+    if (state.learned !== savedLearned) {
+      savedLearned = state.learned;
+      saveLearned(store, state.learned);
+      if (isDuo() && duo.atStart) duo.reset(duoAll());
+    }
     if (isDuo()) return renderDuo();
     document.body.classList.remove('duo');
     maybeFetchAi();
@@ -797,7 +805,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     elWarned = false;
     if (started) prefetchPhrases();
     $('settings').classList.remove('show');
-    duo.reset(duoItems(settings.phrases));
+    duo.reset(duoAll());
     applyMode();
     render();
     gesture.reset(); heldFocus = null; applyBlinkFirm();
@@ -952,7 +960,18 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     lines.push(`Aparelho: ${navigator.userAgent.replace(/\s+/g, ' ').slice(0, 140)}.`);
     return lines;
   }
+  function fillLearn(): void {
+    const lines = learnedLines(state.learned);
+    $('learnInfo').textContent = lines.length ? `Mais ditas: ${lines.join(' · ')}` : 'Ainda nada aprendido.';
+  }
+  $('resetLearn').addEventListener('click', () => {
+    state = { ...state, learned: emptyLearned() };
+    savedLearned = state.learned; saveLearned(store, state.learned);
+    duo.reset(duoAll());
+    fillLearn();
+  });
   function fillPrecision(): void {
+    fillLearn();
     const box = $('precInfo');
     box.replaceChildren(...precisionReport().slice(0, -1).map((l) => { const p = document.createElement('p'); p.textContent = l; return p; }));
   }

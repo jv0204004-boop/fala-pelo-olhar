@@ -10,12 +10,15 @@ export interface DuoItem {
 }
 
 /** Lista completa, na ordem em que aparece (as mais usadas primeiro). */
-export function duoItems(phrases: Phrases): DuoItem[] {
+export function duoItems(phrases: Phrases, usual: string[] = []): DuoItem[] {
+  const cap = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
   const said = (text: string): DuoItem => ({ label: text, action: { type: 'say', text }, kind: 'answer' });
   return [
     said('Sim'),
     said('Não'),
     ...CATEGORIES.flatMap((c) => phrases[c].map(said)),
+    // Frases que ela mais escreveu (sempre no fim, na mesma ordem dos cantos de "Mais usadas").
+    ...usual.map((t) => said(cap(t))),
     { label: 'Chamar ajuda', action: { type: 'call' }, kind: 'alert' },
   ];
 }

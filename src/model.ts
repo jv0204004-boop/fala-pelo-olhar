@@ -1,5 +1,6 @@
 // Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
 import { complete, lastToken, plain, suggest, suggestMany } from './words';
+import { Learned, emptyLearned, learn, learnedPhrases, learnedWord } from './learn';
 
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
@@ -54,6 +55,8 @@ export type Screen =
   | { name: 'suggest' }
   | { name: 'spoken' }
   | { name: 'yesno' }
+  /** Frases que ela mais escreveu (aprendidas no celular). */
+  | { name: 'usual' }
   | { name: 'call' };
 
 export interface AppState {
@@ -69,6 +72,8 @@ export interface AppState {
   aiSuggestions: string[] | null;
   /** Escrita por frequência (true, padrão) ou em ordem alfabética. */
   freq: boolean;
+  /** O que ela mais usa (frases e palavras), aprendido neste celular. */
+  learned: Learned;
 }
 
 export type Action =
@@ -100,7 +105,7 @@ export type Effect =
   | { type: 'alarmStart' }
   | { type: 'alarmStop' };
 
-export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '', history: [], ai: false, aiSuggestions: null, freq: true });
+export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '', history: [], ai: false, aiSuggestions: null, freq: true, learned: emptyLearned() });
 
 /**
  * Palavra inteira para o que está sendo escrito (depois de 2 letras): primeiro a que
@@ -116,14 +121,38 @@ export function wordFor(state: AppState): string | null {
       if (clean.length > p.length && plain(clean).startsWith(p)) return clean.toUpperCase();
     }
   }
+  const mine = learnedWord(state.learned, token);
+  if (mine) return mine;
   const w = suggest(token);
   return w && plain(w) !== p ? w : null;
 }
+
+/** Palavra para o menu (desde a 1ª letra): a que ela mais escreve, senão a do dicionário. */
+function menuWord(state: AppState): string | null {
+  const token = lastToken(state.text);
+  return learnedWord(state.learned, token) ?? suggest(token);
+}
+
+/** Canto de baixo à direita da escrita com o texto vazio: "Mais usadas", se ela já tiver. */
+const usualButton = (state: AppState): Button | null =>
+  !state.text.trim() && state.learned.slots.some(Boolean)
+    ? { label: 'Mais usadas', action: go({ name: 'usual' }), kind: 'answer' }
+    : null;
 
 const remember = (history: string[], text: string): string[] => [...history, text].slice(-8);
 
 /** Frases para a tela de sugestões: as da IA ou, sem IA, palavras do app que completam a última. */
 export function suggestionsFor(state: AppState): (string | null)[] {
+  // Primeiro as frases que ela já escreveu e que começam igual.
+  const mine = learnedPhrases(state.learned, state.text, 2);
+  if (mine.length === 2) return mine;
+  if (mine.length === 1) {
+    const other = state.ai && state.aiSuggestions === null
+      ? null
+      : [...(state.ai ? state.aiSuggestions ?? [] : []), ...suggestMany(lastToken(state.text), 2).map((w) => complete(state.text, w).trim())]
+        .find((t) => plain(t) !== plain(mine[0])) ?? '';
+    return [mine[0], other];
+  }
   if (state.ai) {
     if (state.aiSuggestions === null) return [null, null];
     if (state.aiSuggestions.length) return [state.aiSuggestions[0] ?? '', state.aiSuggestions[1] ?? ''];
@@ -171,12 +200,12 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
           { label: 'Outras letras', action: go({ name: 'others' }), kind: 'back' },
           word
             ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
-            : { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+            : usualButton(state) ?? { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
         ];
       }
       return [
         ...LETTER_GROUPS.map((_, group) => ({ label: groupLabel(group), action: go({ name: 'group', group }) })),
-        { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+        usualButton(state) ?? { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
       ] as [Button, Button, Button, Button];
     case 'group':
       return [
@@ -194,7 +223,7 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
     case 'menu': {
       // A palavra sugerida ocupa o lugar do Espaço: escolher completa a palavra e já põe o espaço.
       // Com a IA ligada, esse canto abre as frases sugeridas (onde também está o Espaço).
-      const word = suggest(lastToken(state.text));
+      const word = menuWord(state);
       return [
         state.ai
           ? { label: 'Sugestões', action: go({ name: 'suggest' }), kind: 'answer' }
@@ -239,6 +268,14 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         { label: 'Início', action: go({ name: 'home' }) },
         { label: 'Continuar', action: go({ name: 'write' }), kind: 'back' },
       ];
+    case 'usual': {
+      // Cada frase fica sempre no mesmo canto (ver updateSlots).
+      const item = (t: string | undefined): Button =>
+        t ? { label: t.charAt(0) + t.slice(1).toLowerCase(), action: { type: 'say', text: t.charAt(0) + t.slice(1).toLowerCase(), then: { name: 'home' } }, kind: 'answer' }
+          : { label: '', action: { type: 'noop' } };
+      const sl = state.learned.slots;
+      return [item(sl[0]), item(sl[1]), item(sl[2]), back({ name: 'write' })];
+    }
     case 'yesno':
       return [
         { label: 'Sim', action: { type: 'say', text: 'Sim' }, kind: 'answer' },
@@ -259,7 +296,10 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       return { state: { ...state, screen: action.screen }, effects: [] };
     case 'say':
       return {
-        state: { ...state, lastSpoken: action.text, history: remember(state.history, action.text), screen: action.then ?? state.screen },
+        state: {
+          ...state, lastSpoken: action.text, history: remember(state.history, action.text), screen: action.then ?? state.screen,
+          learned: learn(state.learned, action.text, !!state.learned.written[action.text.trim().replace(/\s+/g, ' ').toUpperCase()]),
+        },
         effects: [{ type: 'speak', text: action.text }],
       };
     case 'letter':
@@ -276,7 +316,7 @@ export function reduce(state: AppState, action: Action): { state: AppState; effe
       const text = state.text.trim();
       if (!text) return { state, effects: [] };
       return {
-        state: { ...state, lastSpoken: text, history: remember(state.history, text), screen: { name: 'spoken' } },
+        state: { ...state, lastSpoken: text, history: remember(state.history, text), screen: { name: 'spoken' }, learned: learn(state.learned, text, true) },
         effects: [{ type: 'speak', text: text.toLowerCase() }],
       };
     }
@@ -311,6 +351,8 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
       return to({ name: 'write' });
     case 'suggest':
       return to({ name: 'menu' });
+    case 'usual':
+      return to({ name: 'write' });
     case 'keys':
     case 'others':
       return to({ name: 'write' });
@@ -341,5 +383,6 @@ export const SCREEN_TITLES: Record<Screen['name'], string> = {
   rare: 'Letras raras',
   spoken: 'Falado',
   yesno: 'Sim ou não',
+  usual: 'Mais usadas',
   call: 'Chamando',
 };
