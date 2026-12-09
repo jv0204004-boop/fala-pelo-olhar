@@ -74,6 +74,8 @@ describe('telas', () => {
 });
 
 describe('escrita', () => {
+  // Estes testes usam a escrita em ordem alfabética (opção nos Ajustes).
+  const pressAbc = (c: number[], start: AppState = { ...initialState(), freq: false }) => pressAll(c, start);
   // Escrever: 0 A-I, 1 J-R, 2 S-Ç, 3 Menu. Cada grupo: três trios. Cada trio: três letras.
   const W = [3, 1]; // Início > Mais > Escrever
   const A = [0, 0, 0];
@@ -83,53 +85,95 @@ describe('escrita', () => {
   const Q = [1, 2, 1];
 
   it('cada letra leva três escolhas e volta para as letras', () => {
-    const r = pressAll([...W, ...A]);
+    const r = pressAbc([...W, ...A]);
     expect(r.state.screen.name).toBe('write');
     expect(r.state.text).toBe('A');
   });
 
   it('chega no Ç', () => {
-    expect(pressAll([...W, 2, 2, 2]).state.text).toBe('Ç');
+    expect(pressAbc([...W, 2, 2, 2]).state.text).toBe('Ç');
   });
 
   it('sugere a palavra com acento e completa com espaço', () => {
-    const typed = pressAll([...W, ...A, ...G, ...U, 3]);
+    const typed = pressAbc([...W, ...A, ...G, ...U, 3]);
     expect(typed.state.text).toBe('AGU');
     expect(buttonsFor(typed.state, DEFAULT_PHRASES)[0].label).toBe('ÁGUA');
-    const done = pressAll([0], typed.state);
+    const done = pressAbc([0], typed.state);
     expect(done.state.text).toBe('ÁGUA ');
     expect(done.state.screen.name).toBe('write');
   });
 
   it('Falar fica no menu e leva para a tela Falado', () => {
-    const r = pressAll([...W, ...A, ...G, ...U, ...A, 3, 2]);
+    const r = pressAbc([...W, ...A, ...G, ...U, ...A, 3, 2]);
     expect(r.effects).toEqual([{ type: 'speak', text: 'agua' }]);
     expect(r.state.screen.name).toBe('spoken');
   });
 
   it('sem sugestão, o menu mostra Espaço', () => {
-    const r = pressAll([...W, ...X, ...Q, 3]);
+    const r = pressAbc([...W, ...X, ...Q, 3]);
     expect(r.state.text).toBe('XQ');
     expect(buttonsFor(r.state, DEFAULT_PHRASES)[0].label).toBe('Espaço');
-    expect(pressAll([0], r.state).state.text).toBe('XQ ');
+    expect(pressAbc([0], r.state).state.text).toBe('XQ ');
   });
 
   it('Apagar fica no menu para apagar várias letras', () => {
-    const r = pressAll([...W, ...A, ...A, 3, 1, 1]);
+    const r = pressAbc([...W, ...A, ...A, 3, 1, 1]);
     expect(r.state.text).toBe('');
     expect(r.state.screen.name).toBe('menu');
   });
 
   it('Falar com texto vazio não faz nada', () => {
-    expect(pressAll([...W, 3, 2]).effects).toEqual([]);
+    expect(pressAbc([...W, 3, 2]).effects).toEqual([]);
   });
 
   it('depois de falar: falar de novo, apagar tudo ou ir ao início', () => {
-    const spoken = pressAll([...W, ...A, 3, 2]).state;
-    expect(pressAll([0], spoken).effects).toEqual([{ type: 'speak', text: 'a' }]);
-    const cleared = pressAll([1], spoken).state;
+    const spoken = pressAbc([...W, ...A, 3, 2]).state;
+    expect(pressAbc([0], spoken).effects).toEqual([{ type: 'speak', text: 'a' }]);
+    const cleared = pressAbc([1], spoken).state;
     expect([cleared.text, cleared.screen.name]).toEqual(['', 'write']);
-    const home = pressAll([2], spoken).state;
+    const home = pressAbc([2], spoken).state;
     expect([home.text, home.screen.name]).toEqual(['A', 'home']);
+  });
+});
+
+describe('escrita por frequência (padrão)', () => {
+  const W = [3, 1];
+  it('A leva duas olhadas', () => {
+    const r = pressAll([...W, 0, 0]);
+    expect(r.state.text).toBe('A');
+    expect(r.state.screen.name).toBe('write');
+  });
+  it('letras do grupo seguem os cantos e a menos usada fica embaixo à esquerda', () => {
+    const s = pressAll([...W, 0]).state;
+    expect(buttonsFor(s, DEFAULT_PHRASES).map((b) => b.label)).toEqual(['A', 'E', 'S', 'O']);
+  });
+  it('depois de 2 letras, o canto de baixo à direita mostra a palavra', () => {
+    // A G U -> ÁGUA
+    let s = pressAll([...W, 0, 0]).state; // A
+    s = pressAll([2, 1, 2], s).state; // Outras > L P G V > G
+    expect(s.text).toBe('AG');
+    const b = buttonsFor(s, DEFAULT_PHRASES);
+    expect(b[3].label).toBe('ÁGUA');
+    expect(pressAll([3], s).state.text).toBe('ÁGUA ');
+  });
+  it('sem palavra, o canto mostra o Menu', () => {
+    const s = pressAll([...W]).state;
+    expect(buttonsFor(s, DEFAULT_PHRASES)[3].label).toBe('Menu');
+  });
+  it('todas as letras do alfabeto e o Ç são alcançáveis', () => {
+    const all = new Set<string>();
+    const walk = (s: AppState, depth: number) => {
+      if (depth > 3) return;
+      buttonsFor(s, DEFAULT_PHRASES).forEach((b) => {
+        if (b.action.type === 'letter') all.add(b.action.letter);
+        else if (b.action.type === 'go' && ['keys', 'others', 'rare'].includes(b.action.screen.name)) walk(reduce(s, b.action).state, depth + 1);
+      });
+    };
+    walk({ ...initialState(), screen: { name: 'write' } }, 0);
+    expect([...all].sort().join('')).toBe('ABCDEFGHIJKLMNOPQRSTUVWXYZÇ');
+  });
+  it('o Menu também está em Outras > Raras', () => {
+    const s = pressAll([...W, 2, 3]).state;
+    expect(buttonsFor(s, DEFAULT_PHRASES)[2].label).toBe('Menu');
   });
 });

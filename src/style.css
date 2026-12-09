@@ -20,8 +20,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hi
 /* Rótulos ficam longe do centro, para o painel de descanso não cobrir. */
 .corner[data-i="0"]{align-items:flex-start;justify-content:flex-start;text-align:left}
 .corner[data-i="1"]{align-items:flex-start;justify-content:flex-end;text-align:right}
-.corner[data-i="2"]{align-items:flex-end;justify-content:flex-start;text-align:left}
-.corner[data-i="3"]{align-items:flex-end;justify-content:flex-end;text-align:right}
+/* Cantos de baixo: rótulo no meio do botão, para o olhar não descer até a borda
+   (lá a pálpebra cobre a íris e a câmera erra mais). */
+.corner[data-i="2"]{align-items:center;justify-content:flex-start;text-align:left}
+.corner[data-i="3"]{align-items:center;justify-content:flex-end;text-align:right}
 .corner.letters{font-size:clamp(40px,13vmin,150px);letter-spacing:.08em}
 .corner.letter{font-size:clamp(64px,22vmin,240px)}
 .corner.phrase{font-size:clamp(24px,6.6vmin,60px)}

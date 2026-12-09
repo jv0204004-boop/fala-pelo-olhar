@@ -172,3 +172,23 @@ describe('óculos', () => {
     expect(calm.jitter).toBe(0);
   });
 });
+
+import { recalls, tuneBias, train as train2 } from '../src/gaze';
+
+describe('equilíbrio dos cantos', () => {
+  // Dados sintéticos: o canto 2 (baixo à esquerda) fica colado no centro, como no iPhone.
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  const cloud = (cx: number, cy: number, sd: number, n = 60) => Array.from({ length: n }, () => [cx + rnd() * sd, cy + rnd() * sd, rnd() * 0.01]);
+  const samples = [cloud(-1, -1, 1), cloud(1, -1, 1), cloud(-0.35, 0.25, 1.3), cloud(1, 1, 1), cloud(0, 0, 1)];
+  it('melhora o pior canto sem derrubar a média', () => {
+    const m = train2(samples);
+    const before = recalls(m, samples);
+    const bias = tuneBias(m, samples);
+    const after = recalls({ ...m, bias }, samples);
+    const mean = (r: number[]) => r.reduce((a, b) => a + b, 0) / r.length;
+    expect(Math.min(...after)).toBeGreaterThanOrEqual(Math.min(...before));
+    expect(mean(after) + 0.5 * Math.min(...after)).toBeGreaterThanOrEqual(mean(before) + 0.5 * Math.min(...before));
+    expect(bias.every((b) => Math.abs(b) <= 2)).toBe(true);
+  });
+});

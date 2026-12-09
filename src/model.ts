@@ -1,5 +1,5 @@
 // Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
-import { complete, lastToken, suggest, suggestMany } from './words';
+import { complete, lastToken, plain, suggest, suggestMany } from './words';
 
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
@@ -28,6 +28,16 @@ export const LETTER_GROUPS: string[][] = [
   ['STU', 'VWX', 'YZÇ'],
 ];
 
+// Escrita por frequência (padrão): as letras mais usadas do português ficam a 2 olhadas,
+// nos cantos de cima, que a câmera lê melhor. As demais ficam em "Outras".
+// A ordem de cada grupo segue os cantos (cima esq., cima dir., baixo esq., baixo dir.):
+// a letra menos usada do grupo fica embaixo à esquerda, o canto mais difícil.
+export const FREQ_TOP = ['AESO', 'RIDN'];
+export const FREQ_OTHERS = ['MUCT', 'LPGV', 'HQBF'];
+export const FREQ_RARE = ['ZÇJX', 'KWY'];
+
+const spaced = (letters: string) => [...letters].join(' ');
+
 export type Screen =
   | { name: 'home' }
   | { name: 'extras' }
@@ -36,6 +46,10 @@ export type Screen =
   | { name: 'group'; group: number }
   | { name: 'trio'; group: number; trio: number }
   | { name: 'menu' }
+  /** Escrita por frequência: até 4 letras grandes. */
+  | { name: 'keys'; letters: string }
+  | { name: 'others' }
+  | { name: 'rare' }
   /** Sugestões para terminar a frase (IA ou palavras do app). */
   | { name: 'suggest' }
   | { name: 'spoken' }
@@ -53,6 +67,8 @@ export interface AppState {
   ai: boolean;
   /** Sugestões da IA para o texto atual; null = ainda pensando. */
   aiSuggestions: string[] | null;
+  /** Escrita por frequência (true, padrão) ou em ordem alfabética. */
+  freq: boolean;
 }
 
 export type Action =
@@ -84,7 +100,25 @@ export type Effect =
   | { type: 'alarmStart' }
   | { type: 'alarmStop' };
 
-export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '', history: [], ai: false, aiSuggestions: null });
+export const initialState = (): AppState => ({ screen: { name: 'home' }, text: '', lastSpoken: '', history: [], ai: false, aiSuggestions: null, freq: true });
+
+/**
+ * Palavra inteira para o que está sendo escrito (depois de 2 letras): primeiro a que
+ * a IA usou nas frases sugeridas, senão a do dicionário do app.
+ */
+export function wordFor(state: AppState): string | null {
+  const token = lastToken(state.text);
+  const p = plain(token);
+  if (p.length < 2) return null;
+  for (const sug of state.aiSuggestions ?? []) {
+    for (const w of sug.split(/\s+/)) {
+      const clean = w.replace(/[^\p{L}]/gu, '');
+      if (clean.length > p.length && plain(clean).startsWith(p)) return clean.toUpperCase();
+    }
+  }
+  const w = suggest(token);
+  return w && plain(w) !== p ? w : null;
+}
 
 const remember = (history: string[], text: string): string[] => [...history, text].slice(-8);
 
@@ -128,6 +162,18 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         back({ name: 'home' }),
       ] as [Button, Button, Button, Button];
     case 'write':
+      if (state.freq) {
+        // Canto de baixo à direita: a palavra inteira, quando houver; senão, o menu.
+        const word = wordFor(state);
+        return [
+          { label: spaced(FREQ_TOP[0]), action: go({ name: 'keys', letters: FREQ_TOP[0] }) },
+          { label: spaced(FREQ_TOP[1]), action: go({ name: 'keys', letters: FREQ_TOP[1] }) },
+          { label: 'Outras letras', action: go({ name: 'others' }), kind: 'back' },
+          word
+            ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
+            : { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+        ];
+      }
       return [
         ...LETTER_GROUPS.map((_, group) => ({ label: groupLabel(group), action: go({ name: 'group', group }) })),
         { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
@@ -160,6 +206,22 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
       ];
     }
+    case 'keys': {
+      const ls = [...s.letters].map((letter) => ({ label: letter, action: { type: 'letter', letter } as Action }));
+      while (ls.length < 3) ls.push({ label: '', action: { type: 'noop' } as Action });
+      return (ls.length >= 4 ? ls.slice(0, 4) : [...ls, back({ name: 'write' })]) as [Button, Button, Button, Button];
+    }
+    case 'others':
+      return [
+        ...FREQ_OTHERS.map((g) => ({ label: spaced(g), action: go({ name: 'keys', letters: g }) })),
+        { label: 'Raras e menu', action: go({ name: 'rare' }), kind: 'back' },
+      ] as [Button, Button, Button, Button];
+    case 'rare':
+      return [
+        ...FREQ_RARE.map((g) => ({ label: spaced(g), action: go({ name: 'keys', letters: g }) })),
+        { label: 'Menu', action: go({ name: 'menu' }) },
+        back({ name: 'write' }),
+      ] as [Button, Button, Button, Button];
     case 'suggest': {
       const [a, b] = suggestionsFor(state);
       const item = (t: string | null): Button =>
@@ -249,6 +311,11 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
       return to({ name: 'write' });
     case 'suggest':
       return to({ name: 'menu' });
+    case 'keys':
+    case 'others':
+      return to({ name: 'write' });
+    case 'rare':
+      return to({ name: 'others' });
     case 'yesno':
       return to({ name: 'extras' });
     case 'call':
@@ -269,6 +336,9 @@ export const SCREEN_TITLES: Record<Screen['name'], string> = {
   trio: 'Escrever',
   menu: 'Menu da escrita',
   suggest: 'Sugestões',
+  keys: 'Escrever',
+  others: 'Outras letras',
+  rare: 'Letras raras',
   spoken: 'Falado',
   yesno: 'Sim ou não',
   call: 'Chamando',

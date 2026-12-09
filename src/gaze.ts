@@ -95,6 +95,8 @@ export interface Model {
   head?: Head;
   /** Nível normal de "pálpebra baixa" olhando para cada classe (olhar para baixo abaixa a pálpebra). */
   blinkBase?: number[];
+  /** Ajuste por classe, descontado da distância: puxa a decisão a favor de um canto que o modelo erra. */
+  bias?: number[];
 }
 
 /** Mediana simples. */
@@ -215,12 +217,47 @@ export function distance(m: Model, v: number[], k: number): number {
 
 /** Classe mais próxima (0 a 3 canto, 4 centro) ou null se o olhar estiver longe de todas. */
 export function classify(m: Model, v: number[]): number | null {
-  let best = -1, bestD = Infinity;
+  let best = -1, bestS = Infinity, bestD = Infinity;
   for (let k = 0; k < m.centroids.length; k++) {
     const d = distance(m, v, k);
-    if (d < bestD) { bestD = d; best = k; }
+    const s = d - (m.bias?.[k] ?? 0);
+    if (s < bestS) { bestS = s; bestD = d; best = k; }
   }
   return bestD <= m.maxDist ? best : null;
+}
+
+/** Acerto por classe nas amostras da calibração. */
+export function recalls(m: Model, samples: number[][][]): number[] {
+  return samples.map((s, k) => (s.length ? s.filter((v) => classify(m, v) === k).length / s.length : 1));
+}
+
+/**
+ * Equilibra os cantos: procura um ajuste por classe que aumente o acerto do canto mais
+ * fraco (quase sempre o de baixo à esquerda) sem estragar os outros.
+ * Nota = média dos acertos + metade do pior acerto.
+ */
+export function tuneBias(m: Model, samples: number[][][]): number[] {
+  const bias = new Array(m.centroids.length).fill(0);
+  const score = () => {
+    const r = recalls({ ...m, bias }, samples);
+    return r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r);
+  };
+  let best = score();
+  for (let pass = 0; pass < 3; pass++) {
+    for (let k = 0; k < bias.length; k++) {
+      const start = bias[k];
+      let keep = start;
+      for (const step of [-1, -0.5, -0.25, 0.25, 0.5, 1]) {
+        const b = start + step;
+        if (Math.abs(b) > 2) continue;
+        bias[k] = b;
+        const s = score();
+        if (s > best + 1e-9) { best = s; keep = b; }
+      }
+      bias[k] = keep;
+    }
+  }
+  return bias;
 }
 
 /** A cabeça saiu do lugar da calibração? Devolve um aviso ou ''. */

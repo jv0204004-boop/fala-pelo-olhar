@@ -22,6 +22,8 @@ export interface Settings {
   /** Chave da API da Anthropic colada pelo cuidador (vazia = sem IA). Fica só neste aparelho. */
   aiKey: string;
   aiModel: AiModel;
+  /** freq: letras mais usadas primeiro (2 olhadas); abc: grupos em ordem alfabética (3 olhadas). */
+  writeLayout: 'freq' | 'abc';
   blinkMs: number;
   /** Usar a piscada longa como escolha (precisa da câmera). */
   blinkSelect: boolean;
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blinkFirm: false,
   aiKey: '',
   aiModel: 'claude-opus-5-5',
+  writeLayout: 'freq',
   blinkMs: 800,
   blinkSelect: true,
   gazeModel: null,
@@ -89,6 +92,7 @@ export function normalize(raw: unknown): Settings {
     blinkFirm: r.blinkFirm === true,
     aiKey: typeof r.aiKey === 'string' ? r.aiKey.trim() : '',
     aiModel: r.aiModel === 'claude-haiku-5-5' ? 'claude-haiku-5-5' : 'claude-opus-5-5',
+    writeLayout: r.writeLayout === 'abc' ? 'abc' : 'freq',
     blinkMs: clamp(r.blinkMs, LIMITS.blinkMs.min, LIMITS.blinkMs.max, DEFAULT_SETTINGS.blinkMs),
     blinkSelect: r.blinkSelect !== false,
     ...models(r),
@@ -148,7 +152,8 @@ function validModel(m: unknown): Model | null {
   const h = o.head;
   const head = h && [h.x, h.y, h.w].every((x) => typeof x === 'number' && Number.isFinite(x)) ? { x: h.x, y: h.y, w: h.w } : undefined;
   const blinkBase = Array.isArray(o.blinkBase) && o.blinkBase.length === 5 && okArr(o.blinkBase) ? o.blinkBase : undefined;
-  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase };
+  const bias = Array.isArray(o.bias) && o.bias.length === 5 && okArr(o.bias) ? o.bias : undefined;
+  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase, bias };
 }
 
 export function profileKey(glasses: boolean, landscape: boolean): string {

@@ -6,7 +6,7 @@ import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, ptVoices, speak, unlockSpeech } from './speech';
 import { startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, BlinkGesture, CENTER, closeThreshold, median, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, closeThreshold, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
 
@@ -62,15 +62,18 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
       el.querySelector('span')!.textContent = b.label;
       el.className = 'corner';
       if (b.kind) el.classList.add(b.kind);
-      if (!test && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
+      if (!test && !state.freq && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
       if (!test && s === 'trio' && i < 3) el.classList.add('letter');
+      if (!test && s === 'keys' && buttons[i].action.type === 'letter') el.classList.add('letter');
+      if (!test && state.freq && s === 'write' && i < 2) el.classList.add('letters');
+      if (!test && (s === 'others' || s === 'rare') && buttons[i].action.type === 'go' && (buttons[i].action as { screen: { name: string } }).screen.name === 'keys') el.classList.add('letters');
       if (!test && s === 'category' && i < 3) el.classList.add('phrase');
       if (!test && s === 'suggest' && i < 2) el.classList.add('phrase');
       el.style.removeProperty('--n');
       el.setAttribute('aria-label', b.label || 'vazio');
     });
     document.querySelectorAll('#mini span').forEach((el, i) => { el.textContent = buttons[i]?.label ?? ''; });
-    const writing = ['write', 'group', 'trio', 'menu', 'suggest', 'spoken'].includes(s);
+    const writing = ['write', 'group', 'trio', 'menu', 'suggest', 'spoken', 'keys', 'others', 'rare'].includes(s);
     $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? `Frases · ${CATEGORY_LABELS[state.screen.cat]}` : SCREEN_TITLES[s];
     const text = $('text');
     text.classList.toggle('typing', writing && !test);
@@ -87,9 +90,10 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
   let aiFor = '';
   let aiTimer: number | undefined;
   let aiAbort: AbortController | null = null;
-  const AI_SCREENS = ['write', 'group', 'trio', 'menu', 'suggest'];
+  const AI_SCREENS = ['write', 'group', 'trio', 'menu', 'suggest', 'keys', 'others', 'rare'];
   function maybeFetchAi(): void {
     state.ai = !!settings.aiKey;
+    state.freq = settings.writeLayout === 'freq';
     if (!state.ai || !AI_SCREENS.includes(state.screen.name)) return;
     const key = `${state.text.trim()}|${state.history.slice(-3).join('|')}`;
     if (key === aiFor) return;
@@ -108,7 +112,8 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
           aiCache.set(key, list);
           if (aiFor !== key) return;
           state.aiSuggestions = list;
-          if (state.screen.name === 'suggest') render();
+          // A palavra do canto (escrita por frequência) também vem das frases da IA.
+          if (state.screen.name === 'suggest' || state.screen.name === 'write') render();
         })
         .catch((err) => {
           if (aiFor !== key || ctl.signal.aborted) return;
@@ -445,8 +450,8 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
   let calibrating = false;
   // Cada canto é calibrado em dois lugares (perto do rótulo e no meio do botão),
   // para valer para o botão inteiro. O centro aparece três vezes.
-  const LABEL_POS: [number, number][] = [[16, 13], [84, 13], [16, 87], [84, 87], [50, 50]];
-  const MID_POS: [number, number][] = [[26, 28], [74, 28], [26, 72], [74, 72], [50, 50]];
+  const LABEL_POS: [number, number][] = [[16, 13], [84, 13], [16, 75], [84, 75], [50, 50]];
+  const MID_POS: [number, number][] = [[26, 28], [74, 28], [30, 86], [70, 86], [50, 50]];
   const DEEP_POS: [number, number][] = [[8, 6], [92, 6], [8, 94], [92, 94], [50, 50]];
   const CAL_STEPS: [number, [number, number][]][] = [
     [CENTER, LABEL_POS], [0, LABEL_POS], [1, LABEL_POS], [3, LABEL_POS], [2, LABEL_POS],
@@ -603,6 +608,8 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
       return status('Não deu para calibrar: o rosto sumiu muitas vezes. Tente com mais luz.');
     }
 
+    // Equilibra os cantos (o mais fraco ganha um empurrão) antes do resumo.
+    try { model.bias = tuneBias(model, classSamples); } catch { /* segue sem ajuste */ }
     // Resumo por canto.
     const perCorner = [0, 1, 2, 3, CENTER].map((k) => {
       const ss = steps.filter((s) => s.k === k).flatMap((s) => s.samples);
@@ -732,6 +739,7 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
     document.querySelectorAll<HTMLInputElement>('input[name=confirm]').forEach((r) => { r.checked = r.value === settings.confirm; });
+    document.querySelectorAll<HTMLInputElement>('input[name=writeLayout]').forEach((r) => { r.checked = r.value === settings.writeLayout; });
     $<HTMLInputElement>('aiKey').value = settings.aiKey;
     const am = $<HTMLSelectElement>('aiModel');
     am.replaceChildren(...AI_MODELS.map((m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.label; return o; }));
@@ -782,6 +790,7 @@ import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
       confirm: (f.querySelector('input[name=confirm]:checked') as HTMLInputElement | null)?.value,
       blinkFirm: (f.querySelector('input[name=blinkFirm]:checked') as HTMLInputElement | null)?.value === 'firme',
       aiKey: $<HTMLInputElement>('aiKey').value,
+      writeLayout: (f.querySelector('input[name=writeLayout]:checked') as HTMLInputElement | null)?.value,
       aiModel: $<HTMLSelectElement>('aiModel').value,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
