@@ -310,7 +310,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   // Cada escolha com o olhar guarda os sinais de pouco antes dela. Se a pessoa não corrigir
   // em 4 s (duas piscadas, Apagar ou Voltar), o canto escolhido se ajusta um pouco a eles.
   const featLog: { t: number; v: number[] }[] = [];
-  let pending: { k: number; samples: number[][]; timer: number } | null = null;
+  let pending: { k: number; samples: number[][]; timer: number; model: unknown } | null = null;
   let usage = loadUsage(store);
   let lastChoice: { k: number; at: number } | null = null;
   function noteChoice(k: number, isCorrection: boolean): void {
@@ -330,9 +330,10 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     const samples = featLog.filter((e) => e.t >= end - 550 && e.t <= end).map((e) => e.v);
     if (pending) clearTimeout(pending.timer);
     pending = {
-      k, samples,
+      k, samples, model: settings.gazeModel,
       timer: window.setTimeout(() => {
-        if (!pending || !settings.gazeModel) return;
+        // Só ajusta se ainda é a mesma calibração (não mudou óculos nem girou o celular).
+        if (!pending || !settings.gazeModel || settings.gazeModel !== pending.model) { pending = null; return; }
         const m = adaptModel(settings.gazeModel, pending.k, pending.samples);
         pending = null;
         if (m !== settings.gazeModel) { settings = storeModel(settings, m); saveSettings(store, settings); }
@@ -1021,7 +1022,10 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   $('calBtn').addEventListener('click', () => { readForm(); void calibrate(); });
   $('testBtn').addEventListener('click', () => { readForm(); void startTest(); });
   $('resetBtn').addEventListener('click', () => {
-    settings = normalize({ ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels, landscape: settings.landscape });
+    settings = normalize({
+      ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels, landscape: settings.landscape,
+      aiKey: settings.aiKey, aiModel: settings.aiModel, elKey: settings.elKey, elVoice: settings.elVoice, elModel: settings.elModel,
+    });
     fillForm();
   });
 
