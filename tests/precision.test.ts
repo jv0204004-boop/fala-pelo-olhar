@@ -68,3 +68,19 @@ describe('relatório de precisão', () => {
     expect(usageLines(u)[2]).toBe('inf. esq.: 4 escolhas, 2 corrigidas (50%)');
   });
 });
+
+describe('cabeça fora do lugar', () => {
+  it('HeadDrift desconta a mudança de posição só além da faixa da calibração', async () => {
+    const { HeadDrift } = await import('../src/gaze');
+    const c = (x: number) => [0, 0, 0, 0, 0, x, x, x, x, 0, 0];
+    const m = { centroids: [c(-0.1), c(0.1), c(-0.1), c(0.1), c(0)], inv: [], maxDist: 4 } as never;
+    const d = new HeadDrift();
+    // dentro da faixa (−0,1 a 0,1, com folga de 0,1): passa igual
+    expect(d.apply(c(0.15), m)[5]).toBeCloseTo(0.15);
+    // sentou mais para o lado: +0,5 vira a borda (0,2)
+    expect(d.apply(c(0.5), m)[5]).toBeCloseTo(0.2);
+    // dali, olhar para o outro lado ainda move o sinal
+    expect(d.apply(c(0.3), m)[5]).toBeCloseTo(0.0);
+    expect(d.moved).toBe(true);
+  });
+});

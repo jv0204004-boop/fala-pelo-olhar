@@ -1,5 +1,5 @@
 import { CATEGORIES, DEFAULT_PHRASES, Phrases } from './model';
-import { FEATURE_DIM, type Model } from './gaze';
+import { FEATURE_DIM, FEATURE_VERSION, type Model } from './gaze';
 import type { AiModel } from './ai';
 import type { ElevenModel } from './eleven';
 
@@ -158,7 +158,7 @@ function validModel(m: unknown): Model | null {
   if (!Array.isArray(o.centroids) || o.centroids.length !== 5 || !o.centroids.every(okArr)) return null;
   const dim = o.centroids[0].length;
   // Calibração feita com outros sinais (versão antiga do app): precisa calibrar de novo.
-  if (dim !== FEATURE_DIM) return null;
+  if (dim !== FEATURE_DIM || o.fv !== FEATURE_VERSION) return null;
   if (!o.centroids.every((c) => c.length === dim)) return null;
   if (!Array.isArray(o.inv) || o.inv.length !== dim || !o.inv.every((r) => okArr(r) && r.length === dim)) return null;
   const maxDist = typeof o.maxDist === 'number' && o.maxDist > 0 ? o.maxDist : 4;
@@ -168,7 +168,7 @@ function validModel(m: unknown): Model | null {
   const bias = Array.isArray(o.bias) && o.bias.length === 5 && okArr(o.bias) ? o.bias : undefined;
   const adapted = typeof o.adapted === 'number' && o.adapted >= 0 ? Math.floor(o.adapted) : undefined;
   const summary = Array.isArray(o.summary) && o.summary.length === 5 && okArr(o.summary) ? o.summary : undefined;
-  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase, bias, adapted, summary };
+  return { centroids: o.centroids, inv: o.inv, maxDist, head, blinkBase, bias, adapted, summary, fv: FEATURE_VERSION };
 }
 
 export function profileKey(glasses: boolean, landscape: boolean): string {

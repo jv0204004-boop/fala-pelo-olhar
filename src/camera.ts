@@ -12,6 +12,9 @@ export interface Frame {
 
 const BASE = import.meta.env.BASE_URL;
 
+const isMobile = () =>
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 export class Camera {
   private landmarker: FaceLandmarker | null = null;
   private files: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
@@ -60,7 +63,10 @@ export class Camera {
     this.video.setAttribute('muted', '');
     this.video.autoplay = true;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      // No computador a pessoa fica mais longe da webcam: mais resolução = mais detalhe da íris.
+      video: isMobile()
+        ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
       audio: false,
     });
     this.video.srcObject = this.stream;

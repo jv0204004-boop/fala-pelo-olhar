@@ -75,6 +75,9 @@ export function features(lm: Point[], bs: Record<string, number>, matrix?: numbe
     yaw = Math.atan2(matrix[8], matrix[10]);
     pitch = Math.asin(Math.max(-1, Math.min(1, -matrix[9])));
   }
+  // Nariz em relação ao próprio rosto (não à imagem): sentar um pouco mais para o lado,
+  // mais perto ou mais longe não muda esses valores; virar a cabeça muda.
+  const eyeMidY = (lm[EYE_A.outer].y + lm[EYE_A.inner].y + lm[EYE_B.outer].y + lm[EYE_B.inner].y) / 4;
   return [
     (a.h + (1 - b.h)) / 2, // os cantos do olho B estão espelhados
     (a.v - b.v) / 2,
@@ -83,8 +86,8 @@ export function features(lm: Point[], bs: Record<string, number>, matrix?: numbe
     lookV,
     yaw,
     pitch,
-    head.x,
-    head.y,
+    (head.x - midX) / faceW,
+    (head.y - eyeMidY) / faceW,
     (a.up + b.up) / 2,
     (a.down + b.down) / 2,
   ];
@@ -92,6 +95,10 @@ export function features(lm: Point[], bs: Record<string, number>, matrix?: numbe
 
 /** Quantos sinais tem cada quadro. Calibrações com outro número são descartadas. */
 export const FEATURE_DIM = 11;
+/** Versão dos sinais: muda quando o significado de algum muda (calibrações antigas são descartadas). */
+export const FEATURE_VERSION = 2;
+/** Sinais da posição da cabeça (virada e nariz), que mudam quando a pessoa se acomoda de outro jeito. */
+export const HEAD_DIMS = [5, 6, 7, 8];
 
 /**
  * Filtro 1 euro (Casiez et al., CHI 2012): suaviza muito com o olhar parado e quase
@@ -154,6 +161,8 @@ export interface Model {
   adapted?: number;
   /** Acerto por canto (%) no fim da calibração: sup. esq., sup. dir., inf. esq., inf. dir., centro. */
   summary?: number[];
+  /** Versão dos sinais (FEATURE_VERSION). */
+  fv?: number;
 }
 
 /** Mediana simples. */
@@ -251,7 +260,7 @@ export function train(samples: number[][][], head?: Head): Model {
     }
     cov[i][i] = Math.max(cov[i][i], (spread[i] * 0.05) ** 2, 1e-8);
   }
-  const model: Model = { centroids, inv: invert(cov), maxDist: Infinity, head };
+  const model: Model = { centroids, inv: invert(cov), maxDist: Infinity, head, fv: FEATURE_VERSION };
   const own: number[] = [];
   clean.forEach((s, k) => s.forEach((v) => own.push(distance(model, v, k))));
   own.sort((a, b) => a - b);
@@ -391,6 +400,43 @@ export class GazeSmoother {
   }
 }
 
+/**
+ * Compensa a cabeça fora do lugar da calibração (sentou de outro jeito, voltou de outra posição).
+ * Cada sinal de cabeça pode andar livre dentro da faixa vista na calibração (com folga);
+ * o que passar disso é tratado como mudança de posição e descontado na hora. Assim o olhar
+ * volta a funcionar assim que a pessoa olha para a tela, sem precisar achar a posição exata.
+ */
+export class HeadDrift {
+  offset: number[] = [];
+  private model: Model | null = null;
+
+  apply(v: number[], m: Model | null | undefined): number[] {
+    if (!m) return v;
+    if (m !== this.model) { this.model = m; this.offset = []; }
+    const out = [...v];
+    for (const d of HEAD_DIMS) {
+      const vals = m.centroids.map((c) => c[d]);
+      const lo0 = Math.min(...vals), hi0 = Math.max(...vals);
+      const pad = Math.max((hi0 - lo0) * 0.5, 1e-3);
+      const lo = lo0 - pad, hi = hi0 + pad;
+      const o = this.offset[d] ?? 0;
+      const x = v[d] - o;
+      if (x > hi) this.offset[d] = v[d] - hi;
+      else if (x < lo) this.offset[d] = v[d] - lo;
+      else this.offset[d] = o;
+      out[d] = v[d] - this.offset[d];
+    }
+    return out;
+  }
+
+  /** Quanto a cabeça está fora do lugar (maior desconto, em faixas da calibração). */
+  get moved(): boolean {
+    return this.offset.some((o) => Math.abs(o ?? 0) > 0);
+  }
+
+  reset(): void { this.offset = []; this.model = null; }
+}
+
 /** Piscada longa: olhos fechados por pelo menos longMs. Dispara uma vez por fechamento. */
 export class BlinkDetector {
   closed = false;
@@ -399,6 +445,8 @@ export class BlinkDetector {
   private openAt = 0.3;
 
   constructor(public longMs = 800) {}
+
+  reset(): void { this.closed = false; this.fired = false; }
 
   update(score: number, now: number, closeAt = 0.5): { closed: boolean; progress: number; long: boolean } {
     if (!this.closed && score >= closeAt) {

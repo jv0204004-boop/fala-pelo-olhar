@@ -7,7 +7,7 @@ import { ScanCycler } from './scan';
 import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
 import { onSpeechReport, onVoicesReady, pickVoice, ptVoices, speak, voiceGender, unlockSpeech } from './speech';
 import { audioContext, startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, BlinkGesture, CENTER, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, HeadDrift, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
 import { ELEVEN_MODELS, elevenErrorText, elevenSpeak, listVoices, prefetch } from './eleven';
@@ -348,6 +348,24 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       }, 4000),
     };
   }
+  const drift = new HeadDrift();
+  /** Recomeço limpo do olhar e da piscada (rosto voltou, tela voltou a aparecer). */
+  function freshStart(): void {
+    smoother.reset();
+    blink.reset();
+    gesture.reset();
+    heldFocus = null;
+    armTarget = null;
+    gazeTarget = null;
+    focusLog.length = 0;
+  }
+  // Ao voltar para o app (outra janela, tela apagada), não religa a câmera à toa:
+  // dá tempo para os quadros voltarem e recomeça o olhar limpo.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    lastFrameAt = performance.now();
+    freshStart();
+  });
   const headSum: Head[] = [];
   let lastHeadCheck = 0;
   let headMsg = '';
@@ -359,13 +377,18 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     eye.style.setProperty('--b', '0');
     if (!f.face || !f.features) {
       if (!faceLostSince) faceLostSince = f.now;
-      if (f.now - faceLostSince > 600) status('Rosto não encontrado. Ajuste o celular de frente para o rosto.');
+      if (f.now - faceLostSince > 600) status('Rosto não encontrado. Fique de frente para a câmera.');
       gazeTarget = null;
       smoother.reset();
       frameHook?.(f, null);
       return;
     }
-    if (faceLostSince) { faceLostSince = 0; status(''); }
+    if (faceLostSince) {
+      // O rosto voltou: recomeça limpo na hora (nada de piscada "presa" de quando saiu).
+      if (f.now - faceLostSince > 600) status('');
+      faceLostSince = 0;
+      freshStart();
+    }
     if (f.head) {
       headSum.push(f.head);
       if (headSum.length > 15) headSum.shift();
@@ -412,7 +435,9 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     // Quadros de olhos fechados não entram na média do olhar.
     if (b.closed) { frameHook?.(f, null); gazeTarget = null; return; }
     smoother.scale = featureScale(settings.gazeModel);
-    const v = smoother.smooth(f.features, f.now);
+    // Cabeça em outra posição (sentou diferente, voltou de outro jeito): desconta na hora.
+    const raw = calibrating ? f.features : drift.apply(f.features, settings.gazeModel);
+    const v = smoother.smooth(raw, f.now);
     frameHook?.(f, v);
     featLog.push({ t: f.now, v: [...v] });
     while (featLog.length && f.now - featLog[0].t > 2500) featLog.shift();
