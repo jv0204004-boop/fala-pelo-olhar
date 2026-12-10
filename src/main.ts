@@ -4,10 +4,10 @@ import { DwellTimer } from './dwell';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { emptyLearned, learnedLines, loadLearned, saveLearned } from './learn';
 import { ScanCycler } from './scan';
-import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel } from './settings';
+import { DEFAULT_SETTINGS, Settings, loadSettings, normalize, openStore, saveSettings, setGlasses, setProfile, storeModel, profileKey } from './settings';
 import { onSpeechReport, onVoicesReady, pickVoice, ptVoices, speak, voiceGender, unlockSpeech } from './speech';
 import { audioContext, startAlarm, stopAlarm, tick as confirmSound, unlockAudio } from './alarm';
-import { BlinkDetector, BlinkGesture, CENTER, HeadDrift, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
+import { BlinkDetector, BlinkGesture, CENTER, distance, adaptModel, closeThreshold, featureScale, median, tuneBias, GazeSmoother, Head, Model, N_CLASSES, acceptPoint, classify, headWarning, pointAccuracy, train } from './gaze';
 import type { Camera, Frame } from './camera';
 import { AI_MODELS, aiErrorText, aiSuggest } from './ai';
 import { ELEVEN_MODELS, elevenErrorText, elevenSpeak, listVoices, prefetch } from './eleven';
@@ -348,7 +348,6 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       }, 4000),
     };
   }
-  const drift = new HeadDrift();
   /** Recomeço limpo do olhar e da piscada (rosto voltou, tela voltou a aparecer). */
   function freshStart(): void {
     smoother.reset();
@@ -371,23 +370,82 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   let headMsg = '';
   const avgOf = (hs: Head[], k: keyof Head) => hs.reduce((a, h) => a + h[k], 0) / hs.length;
 
+  // ---------- Recentrar: corrige a posição quando a pessoa volta ou se acomoda diferente ----------
+  // Ela olha 1 segundo para o centro; a diferença para o centro da calibração é descontada
+  // de todos os sinais. Acontece sozinho ao tocar em Começar, quando o rosto volta depois de
+  // sumir e quando a cabeça fica num lugar bem diferente de onde estava.
+  let anchor: { key: string; off: number[] | null; head: Head | null } = { key: '', off: null, head: null };
+  let anchoring: { since: number; samples: { t: number; v: number[] }[] } | null = null;
+  let anchorWanted = false;
+  let lastAnchorAt = -1e9;
+  const curKey = () => profileKey(settings.glasses, settings.landscape === true);
+  function anchorReset(): void { anchor = { key: curKey(), off: null, head: null }; }
+  function anchored(x: number[]): number[] {
+    if (anchor.key !== curKey()) anchorReset();
+    const off = anchor.off;
+    return off ? x.map((a, i) => a - off[i]) : x;
+  }
+  function startAnchor(now: number): void {
+    anchorWanted = false;
+    if (!started || calibrating || test || settings.inputMode !== 'gaze' || !settings.gazeModel || isOverlayOpen() || anchoring) return;
+    anchoring = { since: now, samples: [] };
+    lastAnchorAt = now;
+    gazeTarget = null;
+    $('center').classList.add('anchor');
+    status('Olhe para o centro da tela por um instante…');
+  }
+  function endAnchor(now: number, ok: boolean): void {
+    anchoring = null;
+    lastAnchorAt = now;
+    $('center').classList.remove('anchor');
+    freshStart();
+    status(ok ? '' : 'Não deu para recentrar. Fique de frente para a câmera.');
+  }
+  function anchorFrame(f: Frame, now: number): void {
+    const a = anchoring!;
+    const m = settings.gazeModel;
+    if (!$('status').textContent?.startsWith('Olhe para o centro')) status('Olhe para o centro da tela por um instante…');
+    if (!m) return endAnchor(now, false);
+    // Só olhos abertos (pelo limite do centro).
+    if (f.features && f.blink < closeThreshold(m, CENTER)) a.samples.push({ t: now, v: f.features });
+    const el = now - a.since;
+    if (el < 1300) return;
+    const use = a.samples.filter((s) => s.t >= a.since + 600).map((s) => s.v);
+    if (use.length < 6) { if (el > 4500) endAnchor(now, false); return; }
+    const med = use[0].map((_, d) => median(use.map((u) => u[d])));
+    // Se pela correção atual ela olhava com certeza para um canto, não estava no centro: não mexe.
+    const cur = anchored(med);
+    const k = classify(m, cur);
+    const dc = distance(m, cur, CENTER);
+    if (k !== null && k !== CENTER && distance(m, cur, k) < 0.5 * dc) {
+      if (el > 4500) return endAnchor(now, false);
+      a.since = now - 600; a.samples = []; return;
+    }
+    const c = m.centroids[CENTER];
+    anchor = { key: curKey(), off: med.map((x, d) => x - c[d]), head: headSum.length ? { x: avgOf(headSum, 'x'), y: avgOf(headSum, 'y'), w: avgOf(headSum, 'w') } : null };
+    endAnchor(now, true);
+  }
+
   function onFrame(f: Frame): void {
     lastFrameAt = performance.now();
     const eye = $('eye');
     eye.style.setProperty('--b', '0');
     if (!f.face || !f.features) {
       if (!faceLostSince) faceLostSince = f.now;
-      if (f.now - faceLostSince > 600) status('Rosto não encontrado. Fique de frente para a câmera.');
+      if (f.now - faceLostSince > 600 && !anchoring) status('Rosto não encontrado. Fique de frente para a câmera.');
       gazeTarget = null;
       smoother.reset();
       frameHook?.(f, null);
       return;
     }
     if (faceLostSince) {
-      // O rosto voltou: recomeça limpo na hora (nada de piscada "presa" de quando saiu).
-      if (f.now - faceLostSince > 600) status('');
+      // O rosto voltou: recomeça limpo na hora (nada de piscada "presa" de quando saiu)
+      // e, se ficou fora mais de 1 segundo, recentra.
+      const away = f.now - faceLostSince;
+      if (away > 600) status('');
       faceLostSince = 0;
       freshStart();
+      if (away > 1000) anchorWanted = true;
     }
     if (f.head) {
       headSum.push(f.head);
@@ -395,6 +453,12 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       if (settings.inputMode === 'gaze' && !calibrating && f.now - lastHeadCheck > 1000) {
         lastHeadCheck = f.now;
         const avg = { x: avgOf(headSum, 'x'), y: avgOf(headSum, 'y'), w: avgOf(headSum, 'w') };
+        // Cabeça bem longe de onde estava no último recentrar (ou na calibração): recentra.
+        const ref = anchor.key === curKey() && anchor.head ? anchor.head : settings.gazeModel?.head;
+        if (ref && ref.w && headSum.length >= 10 && f.now - lastAnchorAt > 5000) {
+          const dx = Math.abs(avg.x - ref.x) / ref.w, dy = Math.abs(avg.y - ref.y) / ref.w, sc = avg.w / ref.w;
+          if (dx > 0.12 || dy > 0.12 || sc < 0.9 || sc > 1.11) anchorWanted = true;
+        }
         let warn = headWarning(settings.gazeModel?.head, avg);
         // Muitos saltos na íris com a cabeça parada: quase sempre reflexo nos óculos ou pouca luz.
         if (!warn && smoother.jitter > 0.25) {
@@ -402,11 +466,29 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
             ? 'Reflexo nos óculos? Incline o celular um pouco ou mude a luz de lugar.'
             : 'Imagem tremida: coloque mais luz de frente para o rosto.';
         }
-        if (warn !== headMsg) { headMsg = warn; status(warn); }
+        // Longe demais só o recentrar não resolve: o aviso continua.
+        if (warn !== headMsg && !anchoring) { headMsg = warn; status(warn); }
       }
     }
-    // Olhando para baixo a pálpebra desce: o limite de "olhos fechados" depende de para onde se olha.
-    const thr = calibrating ? calThr : closeThreshold(settings.gazeModel, lastCls);
+    if (anchorWanted && !anchoring) startAnchor(f.now);
+    if (anchoring) { anchorFrame(f, f.now); frameHook?.(f, null); return; }
+
+    const model = settings.gazeModel;
+    // Olhando para baixo a pálpebra desce. Os sinais só ficam de fora com os olhos fechados de
+    // verdade (acima do limite mais alto, o dos cantos de baixo); assim o olhar consegue
+    // chegar aos cantos de baixo e o limite da piscada passa a ser o deles.
+    const thrMax = calibrating ? calThr : Math.max(...Array.from({ length: N_CLASSES }, (_, k) => closeThreshold(model, k)));
+    let v: number[] | null = null;
+    let stable: number | null = null;
+    if (f.blink < thrMax) {
+      smoother.scale = featureScale(model);
+      v = smoother.smooth(calibrating || !model ? f.features : anchored(f.features), f.now);
+      if (!calibrating && settings.inputMode === 'gaze' && model) {
+        stable = smoother.push(classify(model, v), f.now);
+        lastCls = stable ?? CENTER;
+      }
+    }
+    const thr = calibrating ? calThr : closeThreshold(model, lastCls);
     const b = blink.update(f.blink, f.now, thr);
     eye.style.setProperty('--b', String(b.progress));
     if (blinkMode() && started && !calibrating && !isOverlayOpen()) {
@@ -432,19 +514,13 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       render();
       status('Voltou para a lista completa.');
     }
-    // Quadros de olhos fechados não entram na média do olhar.
-    if (b.closed) { frameHook?.(f, null); gazeTarget = null; return; }
-    smoother.scale = featureScale(settings.gazeModel);
-    // Cabeça em outra posição (sentou diferente, voltou de outro jeito): desconta na hora.
-    const raw = calibrating ? f.features : drift.apply(f.features, settings.gazeModel);
-    const v = smoother.smooth(raw, f.now);
+    // Olhos fechados: sem alvo.
+    if (b.closed || !v) { frameHook?.(f, null); gazeTarget = null; return; }
     frameHook?.(f, v);
     featLog.push({ t: f.now, v: [...v] });
     while (featLog.length && f.now - featLog[0].t > 2500) featLog.shift();
-    if (settings.inputMode === 'gaze' && settings.gazeModel) {
-      gazeTarget = smoother.push(classify(settings.gazeModel, v), f.now);
-      lastCls = gazeTarget ?? CENTER;
-      if (isDuo()) gazeTarget = sideOf(gazeTarget);
+    if (settings.inputMode === 'gaze' && model && !calibrating) {
+      gazeTarget = isDuo() ? sideOf(stable) : stable;
     }
   }
 
@@ -727,6 +803,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
 
     model.blinkBase = lids.map((l) => (l.length ? median(l) : 0));
     settings = storeModel(settings, model);
+    anchorReset();
     settings.inputMode = 'gaze';
     saveSettings(store, settings);
     smoother.reset();
@@ -1110,6 +1187,8 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       // Primeira vez: calibra direto, sem precisar abrir os ajustes.
       void calibrate();
     } else if (settings.inputMode === 'gaze' || (settings.blinkSelect && settings.inputMode === 'scan')) {
+      // Ao começar, recentra na posição de hoje (ela pode estar sentada diferente da calibração).
+      if (settings.inputMode === 'gaze') anchorWanted = true;
       void ensureCamera();
     }
   });

@@ -90,7 +90,7 @@ describe('perfis com e sem óculos', async () => {
   const { setGlasses, storeModel } = await import('../src/settings');
   const row = (n: number) => Array.from({ length: 11 }, () => n);
   const eye11 = Array.from({ length: 11 }, (_, i) => Array.from({ length: 11 }, (_, j) => (i === j ? 1 : 0)));
-  const fake = (n: number) => ({ centroids: [row(n), row(n), row(n), row(n), row(n)], inv: eye11, maxDist: 4, fv: 2 });
+  const fake = (n: number) => ({ centroids: [row(n), row(n), row(n), row(n), row(n)], inv: eye11, maxDist: 4, fv: 3 });
 
   it('cada perfil guarda a sua calibração', () => {
     let s = normalize({});

@@ -96,9 +96,11 @@ export function features(lm: Point[], bs: Record<string, number>, matrix?: numbe
 /** Quantos sinais tem cada quadro. Calibrações com outro número são descartadas. */
 export const FEATURE_DIM = 11;
 /** Versão dos sinais: muda quando o significado de algum muda (calibrações antigas são descartadas). */
-export const FEATURE_VERSION = 2;
+export const FEATURE_VERSION = 3;
 /** Sinais da posição da cabeça (virada e nariz), que mudam quando a pessoa se acomoda de outro jeito. */
 export const HEAD_DIMS = [5, 6, 7, 8];
+/** Balanço natural de cada sinal de cabeça (virada em radianos, nariz em larguras do rosto). */
+const HEAD_SWAY = [0.035, 0.035, 0.02, 0.02];
 
 /**
  * Filtro 1 euro (Casiez et al., CHI 2012): suaviza muito com o olhar parado e quase
@@ -260,6 +262,12 @@ export function train(samples: number[][][], head?: Head): Model {
     }
     cov[i][i] = Math.max(cov[i][i], (spread[i] * 0.05) ** 2, 1e-8);
   }
+  // Na calibração a cabeça fica quase parada, e o modelo passaria a exigir a cabeça exatamente
+  // naquela posição. Um piso com o balanço natural da cabeça (cerca de 2 graus) faz os
+  // sinais dos olhos decidirem, e um movimento pequeno da cabeça não derruba o olhar.
+  HEAD_DIMS.forEach((d, j) => {
+    if (d < dim) cov[d][d] = Math.max(cov[d][d], HEAD_SWAY[j] ** 2);
+  });
   const model: Model = { centroids, inv: invert(cov), maxDist: Infinity, head, fv: FEATURE_VERSION };
   const own: number[] = [];
   clean.forEach((s, k) => s.forEach((v) => own.push(distance(model, v, k))));
@@ -398,43 +406,6 @@ export class GazeSmoother {
     this.ema = null; this.recent = []; this.spikes = []; this.candidate = null; this.since = 0; this.stable = null;
     this.euro.reset();
   }
-}
-
-/**
- * Compensa a cabeça fora do lugar da calibração (sentou de outro jeito, voltou de outra posição).
- * Cada sinal de cabeça pode andar livre dentro da faixa vista na calibração (com folga);
- * o que passar disso é tratado como mudança de posição e descontado na hora. Assim o olhar
- * volta a funcionar assim que a pessoa olha para a tela, sem precisar achar a posição exata.
- */
-export class HeadDrift {
-  offset: number[] = [];
-  private model: Model | null = null;
-
-  apply(v: number[], m: Model | null | undefined): number[] {
-    if (!m) return v;
-    if (m !== this.model) { this.model = m; this.offset = []; }
-    const out = [...v];
-    for (const d of HEAD_DIMS) {
-      const vals = m.centroids.map((c) => c[d]);
-      const lo0 = Math.min(...vals), hi0 = Math.max(...vals);
-      const pad = Math.max((hi0 - lo0) * 0.5, 1e-3);
-      const lo = lo0 - pad, hi = hi0 + pad;
-      const o = this.offset[d] ?? 0;
-      const x = v[d] - o;
-      if (x > hi) this.offset[d] = v[d] - hi;
-      else if (x < lo) this.offset[d] = v[d] - lo;
-      else this.offset[d] = o;
-      out[d] = v[d] - this.offset[d];
-    }
-    return out;
-  }
-
-  /** Quanto a cabeça está fora do lugar (maior desconto, em faixas da calibração). */
-  get moved(): boolean {
-    return this.offset.some((o) => Math.abs(o ?? 0) > 0);
-  }
-
-  reset(): void { this.offset = []; this.model = null; }
 }
 
 /** Piscada longa: olhos fechados por pelo menos longMs. Dispara uma vez por fechamento. */

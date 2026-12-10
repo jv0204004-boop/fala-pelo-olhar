@@ -162,3 +162,7 @@ body.duo #status{font-size:12px}
 .corner.ready .fill{background:rgba(255,200,61,.6)} .corner.focus.ready{outline-width:clamp(10px,2.2vmin,18px)}
 .corner.letters span{hyphens:none;overflow-wrap:normal;word-spacing:.15em} #gear{flex-shrink:0} #title{min-width:0}
 label.field{display:block;margin:10px 0;font-size:15px}
+/* Recentrar: um ponto no meio da área de descanso para ela olhar por um instante. */
+#center.anchor{border-color:var(--focus)}
+#center.anchor::after{content:'';position:absolute;left:50%;top:55%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;
+  background:var(--focus);box-shadow:0 0 0 8px rgba(255,200,61,.25);animation:pulse .8s ease-in-out infinite alternate}
