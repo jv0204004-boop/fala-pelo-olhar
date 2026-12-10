@@ -40,14 +40,18 @@ describe('frases aprendidas', () => {
     l = learn(l, 'x', true);
     expect(l.words['MASSAGEM']).toBe(2);
   });
-  it('Escrever vazio mostra Mais usadas; falar conta a frase', () => {
+  it('Escrever vazio: Menu tem Mais usadas e Início; falar conta a frase', () => {
     let st: AppState = { ...initialState(), screen: { name: 'write' }, text: 'OI MAE ' };
     st = reduce(st, { type: 'speakText' }).state;
     st = reduce({ ...st, text: 'OI MAE ' }, { type: 'speakText' }).state;
     st = { ...st, text: '', screen: { name: 'write' } };
     const b = buttonsFor(st, DEFAULT_PHRASES);
-    expect(b[3].label).toBe('Mais usadas');
+    expect(b[3].label).toBe('Menu');
     st = reduce(st, b[3].action).state;
+    const mb = buttonsFor(st, DEFAULT_PHRASES);
+    expect(mb.map((x) => x.label)).toEqual(['Mais usadas', 'Início', 'Chamar', 'Letras']);
+    expect(reduce(st, mb[1].action).state.screen.name).toBe('home');
+    st = reduce(st, mb[0].action).state;
     const u = buttonsFor(st, DEFAULT_PHRASES);
     expect(u[0].label).toBe('Oi mae');
     expect(u[3].label).toBe('Voltar');
@@ -55,5 +59,13 @@ describe('frases aprendidas', () => {
     expect(r.effects).toEqual([{ type: 'speak', text: 'Oi mae' }]);
     expect(r.state.learned.phrases['OI MAE']).toBe(3);
     expect(r.state.screen.name).toBe('home');
+  });
+});
+
+describe('sair da escrita', () => {
+  it('menu vazio sem frases aprendidas ainda tem Início; 2 piscadas sem texto voltam ao início', () => {
+    const st: AppState = { ...initialState(), screen: { name: 'menu' } };
+    expect(buttonsFor(st, DEFAULT_PHRASES)[1].label).toBe('Início');
+    expect(reduce({ ...st, screen: { name: 'write' } }, { type: 'undo' }).state.screen.name).toBe('home');
   });
 });

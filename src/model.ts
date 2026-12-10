@@ -133,7 +133,7 @@ function menuWord(state: AppState): string | null {
   return learnedWord(state.learned, token) ?? suggest(token);
 }
 
-/** Canto de baixo à direita da escrita com o texto vazio: "Mais usadas", se ela já tiver. */
+/** No menu com o texto vazio: "Mais usadas", se ela já tiver. */
 const usualButton = (state: AppState): Button | null =>
   !state.text.trim() && state.learned.slots.some(Boolean)
     ? { label: 'Mais usadas', action: go({ name: 'usual' }), kind: 'answer' }
@@ -200,12 +200,12 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
           { label: 'Outras letras', action: go({ name: 'others' }), kind: 'back' },
           word
             ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
-            : usualButton(state) ?? { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+            : { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
         ];
       }
       return [
         ...LETTER_GROUPS.map((_, group) => ({ label: groupLabel(group), action: go({ name: 'group', group }) })),
-        usualButton(state) ?? { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+        { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
       ] as [Button, Button, Button, Button];
     case 'group':
       return [
@@ -221,6 +221,15 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         back({ name: 'group', group: s.group }),
       ] as [Button, Button, Button, Button];
     case 'menu': {
+      // Sem nada escrito: daqui se sai da escrita (Início) ou se abre as frases que ela mais escreve.
+      if (!state.text.trim()) {
+        return [
+          usualButton(state) ?? { label: 'Sim ou não', action: go({ name: 'yesno' }) },
+          { label: 'Início', action: go({ name: 'home' }), kind: 'back' },
+          { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
+          { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
+        ];
+      }
       // A palavra sugerida ocupa o lugar do Espaço: escolher completa a palavra e já põe o espaço.
       // Com a IA ligada, esse canto abre as frases sugeridas (onde também está o Espaço).
       const word = menuWord(state);
@@ -274,7 +283,7 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
         t ? { label: t.charAt(0) + t.slice(1).toLowerCase(), action: { type: 'say', text: t.charAt(0) + t.slice(1).toLowerCase(), then: { name: 'home' } }, kind: 'answer' }
           : { label: '', action: { type: 'noop' } };
       const sl = state.learned.slots;
-      return [item(sl[0]), item(sl[1]), item(sl[2]), back({ name: 'write' })];
+      return [item(sl[0]), item(sl[1]), item(sl[2]), back({ name: 'menu' })];
     }
     case 'yesno':
       return [
@@ -342,6 +351,8 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
   const to = (screen: Screen) => ({ state: { ...state, screen }, effects: [] as Effect[] });
   switch (s.name) {
     case 'write':
+      // Duas piscadas sem nada escrito: sai da escrita.
+      if (!state.text) return to({ name: 'home' });
       return { state: { ...state, text: state.text.slice(0, -1) }, effects: [] };
     case 'trio':
       return to({ name: 'group', group: s.group });
@@ -352,7 +363,7 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
     case 'suggest':
       return to({ name: 'menu' });
     case 'usual':
-      return to({ name: 'write' });
+      return to({ name: 'menu' });
     case 'keys':
     case 'others':
       return to({ name: 'write' });

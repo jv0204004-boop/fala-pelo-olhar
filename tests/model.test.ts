@@ -122,8 +122,10 @@ describe('escrita', () => {
     expect(r.state.screen.name).toBe('menu');
   });
 
-  it('Falar com texto vazio não faz nada', () => {
-    expect(pressAbc([...W, 3, 2]).effects).toEqual([]);
+  it('menu com texto vazio: Início sai da escrita (Falar só aparece com texto)', () => {
+    const r = pressAbc([...W, 3, 1]);
+    expect(r.state.screen.name).toBe('home');
+    expect(r.effects).toEqual([]);
   });
 
   it('depois de falar: falar de novo, apagar tudo ou ir ao início', () => {

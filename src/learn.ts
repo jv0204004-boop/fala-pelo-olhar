@@ -1,5 +1,5 @@
 // Frases e palavras que a pessoa mais usa. Fica só neste celular.
-// As telas com cantos fixos não mudam: o que aprende aparece em "Mais usadas" (Escrever,
+// As telas com cantos fixos não mudam: o que aprende aparece em "Mais usadas" (Escrever > Menu,
 // com o texto vazio), na palavra do canto e nas sugestões da escrita.
 // "Mais usadas" muda devagar: cada frase fica no seu canto enquanto continuar entre as 3 mais usadas.
 import type { Store } from './settings';
