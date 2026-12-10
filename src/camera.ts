@@ -1,5 +1,6 @@
 // Câmera frontal + MediaPipe Face Landmarker. O vídeo é processado só no aparelho.
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { isMobile } from './device';
 import { Head, blendshapeMap, blinkScore, features, headOf } from './gaze';
 
 export interface Frame {
@@ -12,8 +13,7 @@ export interface Frame {
 
 const BASE = import.meta.env.BASE_URL;
 
-const isMobile = () =>
-  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 
 export class Camera {
   private landmarker: FaceLandmarker | null = null;
@@ -24,6 +24,8 @@ export class Camera {
   private badInRow = 0;
   private switching = false;
   running = false;
+  private lowRes = false;
+  private startedAt = 0;
   errors = 0;
   delegate: 'GPU' | 'CPU' = 'GPU';
   lastError = '';
@@ -85,6 +87,7 @@ export class Camera {
       }
     }
     this.running = true;
+    this.startedAt = performance.now();
     onStatus('');
     this.loop();
   }
@@ -122,6 +125,11 @@ export class Camera {
             this.fps = Math.round((this.fpsCount * 1000) / (now - this.fpsSince));
             this.fpsCount = 0;
             this.fpsSince = now;
+            // Notebook fraco: se em alta resolução ficar lento, volta para 640x480 (olhar mais rápido vale mais).
+            if (!isMobile() && !this.lowRes && this.fps > 0 && this.fps < 12 && now - this.startedAt > 6000) {
+              this.lowRes = true;
+              void this.stream?.getVideoTracks()[0]?.applyConstraints({ width: { ideal: 640 }, height: { ideal: 480 } }).catch(() => {});
+            }
           }
           const lm = r.faceLandmarks?.[0];
           if (lm && lm.length >= 478) {

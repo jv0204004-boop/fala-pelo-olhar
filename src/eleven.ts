@@ -87,8 +87,8 @@ export function prefetch(texts: string[], key: string, voice: string, model: Ele
 
 export function elevenErrorText(err: unknown): string {
   const s = (err as { status?: number })?.status;
-  if (s === 401) return 'Chave da ElevenLabs inválida. Usando a voz do celular.';
-  if (s === 402 || s === 429) return 'ElevenLabs sem crédito ou ocupada. Usando a voz do celular.';
+  if (s === 401) return 'Chave da ElevenLabs inválida. Usando a voz do aparelho.';
+  if (s === 402 || s === 429) return 'ElevenLabs sem crédito ou ocupada. Usando a voz do aparelho.';
   if (!navigator.onLine) return 'Sem internet: usando a voz do celular.';
-  return 'ElevenLabs indisponível agora. Usando a voz do celular.';
+  return 'ElevenLabs indisponível agora. Usando a voz do aparelho.';
 }

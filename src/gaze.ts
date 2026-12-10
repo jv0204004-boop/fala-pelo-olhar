@@ -340,8 +340,8 @@ export function headWarning(ref: Head | undefined, now: Head): string {
   const dx = (now.x - ref.x) / ref.w;
   const dy = (now.y - ref.y) / ref.w;
   const scale = now.w / ref.w;
-  if (scale < 0.8) return 'Aproxime um pouco o celular do rosto.';
-  if (scale > 1.25) return 'Afaste um pouco o celular do rosto.';
+  if (scale < 0.8) return 'Chegue o rosto um pouco mais perto da câmera.';
+  if (scale > 1.25) return 'Afaste o rosto um pouco da câmera.';
   if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) return 'Volte o rosto para a posição da calibração.';
   return '';
 }

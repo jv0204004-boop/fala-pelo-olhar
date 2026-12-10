@@ -1,6 +1,7 @@
 import './style.css';
 import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
 import { DwellTimer } from './dwell';
+import { deviceName, isMobile } from './device';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { emptyLearned, learnedLines, loadLearned, saveLearned } from './learn';
 import { ScanCycler } from './scan';
@@ -17,7 +18,8 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const corners = [...document.querySelectorAll<HTMLButtonElement>('.corner')];
   const { store, persistent } = openStore();
-  const isLandscape = () => innerWidth > innerHeight;
+  // No notebook a tela é sempre deitada: mudar o tamanho da janela não troca de calibração.
+  const isLandscape = () => !isMobile() || innerWidth > innerHeight;
   let settings: Settings = setProfile(loadSettings(store), loadSettings(store).glasses, isLandscape());
   let state: AppState = { ...initialState(), learned: loadLearned(store) };
   let savedLearned = state.learned;
@@ -459,11 +461,12 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
           const dx = Math.abs(avg.x - ref.x) / ref.w, dy = Math.abs(avg.y - ref.y) / ref.w, sc = avg.w / ref.w;
           if (dx > 0.12 || dy > 0.12 || sc < 0.9 || sc > 1.11) anchorWanted = true;
         }
-        let warn = headWarning(settings.gazeModel?.head, avg);
+        // Depois de recentrar, a referência é a posição do recentrar (essa já está compensada).
+        let warn = headWarning(anchor.key === curKey() && anchor.head ? anchor.head : settings.gazeModel?.head, avg);
         // Muitos saltos na íris com a cabeça parada: quase sempre reflexo nos óculos ou pouca luz.
         if (!warn && smoother.jitter > 0.25) {
           warn = settings.glasses
-            ? 'Reflexo nos óculos? Incline o celular um pouco ou mude a luz de lugar.'
+            ? `Reflexo nos óculos? Incline ${deviceName() === 'celular' ? 'o celular' : 'a tela'} um pouco ou mude a luz de lugar.`
             : 'Imagem tremida: coloque mais luz de frente para o rosto.';
         }
         // Longe demais só o recentrar não resolve: o aviso continua.
@@ -564,7 +567,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     const base = !window.isSecureContext
       ? 'A câmera só funciona quando o app é aberto por um endereço https.'
       : (settings.gazeModel ? 'Olhar calibrado' : 'Olhar ainda não calibrado')
-        + ` (${settings.glasses ? 'com' : 'sem'} óculos, celular ${settings.landscape ? 'deitado' : 'em pé'}).`;
+        + ` (${settings.glasses ? 'com' : 'sem'} óculos${isMobile() ? `, celular ${settings.landscape ? 'deitado' : 'em pé'}` : ', notebook'}).`;
     const diag = camera?.running
       ? ` Câmera: ${camera.fps} quadros/s, ${camera.delegate === 'GPU' ? 'placa de vídeo' : 'processador'}${camera.errors ? `, ${camera.errors} erros (${camera.lastError.slice(0, 80)})` : ''}.`
       : '';
@@ -918,6 +921,29 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   $('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
   $('gear').addEventListener('pointerdown', (e) => e.stopPropagation());
   $('closeSet').addEventListener('click', closeSettings);
+  // ---------- Notebook: textos, cursor, teclado do cuidador ----------
+  if (!isMobile()) {
+    $('startTip').textContent = 'O cuidador deixa o notebook de frente para o rosto e clica em Começar. Na primeira vez, o app calibra o olhar sozinho.';
+    $('calTip').textContent = 'Notebook firme, tela de frente para o rosto, a uns 50 a 70 cm. A câmera deve ficar na altura dos olhos: se ficar bem acima, as pálpebras escondem os olhos quando ela olha para baixo (apoie o notebook em livros ou num suporte). Luz de frente, nunca uma janela atrás da pessoa. Ela só precisa olhar para o ponto amarelo.';
+  }
+  // O cursor do mouse some quando ninguém mexe nele (no modo olhar ele só atrapalha a vista).
+  let cursorTimer: number | undefined;
+  window.addEventListener('mousemove', () => {
+    document.body.classList.remove('nocursor');
+    clearTimeout(cursorTimer);
+    cursorTimer = window.setTimeout(() => {
+      if (started && settings.inputMode !== 'mouse' && !isOverlayOpen()) document.body.classList.add('nocursor');
+    }, 2500);
+  });
+  // Esc fecha os Ajustes; R recentra (atalhos do cuidador no teclado).
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('settings').classList.contains('show')) closeSettings();
+    else if ((e.key === 'r' || e.key === 'R') && !isOverlayOpen() && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+      anchorWanted = true;
+    }
+  });
+  $('anchorBtn').addEventListener('click', () => { closeSettings(); anchorWanted = true; });
+
   $('setForm').addEventListener('submit', (e) => e.preventDefault());
 
   function fillForm(): void {
@@ -943,7 +969,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       ev.append(o);
     }
     ev.value = settings.elVoice;
-    $('elInfo').textContent = useEleven() ? 'Voz da ElevenLabs ligada.' : 'Usando a voz do celular.';
+    $('elInfo').textContent = useEleven() ? 'Voz da ElevenLabs ligada.' : 'Usando a voz do aparelho.';
     document.querySelectorAll<HTMLInputElement>('input[name=blinkFirm]').forEach((r) => { r.checked = (r.value === 'firme') === settings.blinkFirm; });
     document.querySelectorAll<HTMLInputElement>('input[name=glasses]').forEach((r) => { r.checked = (r.value === 'com') === settings.glasses; });
     $<HTMLInputElement>('blinkMs').value = String(settings.blinkMs);
@@ -1034,7 +1060,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     $('voiceInfo').textContent = voices.length
       ? (ios ? 'No iPhone, tire do modo silencioso e aumente o volume. ' : '') + 'Prefira uma voz sem a marca “precisa de internet”.'
-      : 'Nenhuma voz em português encontrada. Instale uma voz em português nas configurações do celular.';
+      : 'Nenhuma voz em português encontrada. Instale uma voz em português nas configurações do aparelho' + (isMobile() ? '.' : ' (no Windows: Configurações > Hora e idioma > Fala > Adicionar vozes > Português (Brasil)).');
   }
   onVoicesReady(() => {
     if ($('settings').classList.contains('show')) fillVoices();
@@ -1047,7 +1073,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   function precisionReport(): string[] {
     const m = settings.gazeModel;
     const lines: string[] = [];
-    lines.push(`Perfil: ${settings.glasses ? 'com' : 'sem'} óculos, celular ${settings.landscape ? 'deitado' : 'em pé'}; escolha: ${settings.confirm === 'blink' ? 'olhar e piscar' : 'só olhar'}; tela: ${settings.layout === 'duo' ? 'esquerda e direita' : 'quatro cantos'}.`);
+    lines.push(`Aparelho: ${deviceName()}. Perfil: ${settings.glasses ? 'com' : 'sem'} óculos, ${settings.landscape ? 'deitado' : 'em pé'}; escolha: ${settings.confirm === 'blink' ? 'olhar e piscar' : 'só olhar'}; tela: ${settings.layout === 'duo' ? 'esquerda e direita' : 'quatro cantos'}.`);
     if (m?.summary) lines.push(`Calibração (acerto por canto): ${['sup. esq.', 'sup. dir.', 'inf. esq.', 'inf. dir.', 'centro'].map((n, k) => `${n} ${m.summary![k]}%`).join(', ')}.`);
     else lines.push(m ? 'Calibração sem resumo (feita numa versão anterior).' : 'Sem calibração neste perfil.');
     if (m) lines.push(`Ajustes automáticos com o uso: ${m.adapted ?? 0}.`);
@@ -1108,7 +1134,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       }
       info.textContent = voices.length ? `${voices.length} vozes. Escolha uma e toque em Testar.` : 'Nenhuma voz na conta. Adicione uma em "Minhas vozes" no site.';
     } catch (err) {
-      info.textContent = elevenErrorText(err).replace(' Usando a voz do celular.', '');
+      info.textContent = elevenErrorText(err).replace(/ Usando a voz do (celular|aparelho)\./, '');
     }
   });
   $('elTest').addEventListener('click', async () => {

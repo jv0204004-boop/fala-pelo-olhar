@@ -90,7 +90,7 @@ describe('posição da cabeça', () => {
     expect(headWarning(ref, { x: 0.52, y: 0.49, w: 0.31 })).toBe('');
   });
   it('avisa quando o rosto fica longe, perto ou deslocado', () => {
-    expect(headWarning(ref, { x: 0.5, y: 0.5, w: 0.2 })).toMatch(/Aproxime/);
+    expect(headWarning(ref, { x: 0.5, y: 0.5, w: 0.2 })).toMatch(/perto/);
     expect(headWarning(ref, { x: 0.5, y: 0.5, w: 0.45 })).toMatch(/Afaste/);
     expect(headWarning(ref, { x: 0.65, y: 0.5, w: 0.3 })).toMatch(/posição/);
   });

@@ -41,7 +41,7 @@
     <p class="warn">Protótipo para testes acompanhados. Não substitui outro meio de pedir ajuda.</p>
     <button id="startBtn" class="primary" type="button">Começar</button>
     <p class="small" id="a2hs"></p>
-    <p class="small">O cuidador apoia o celular na frente do rosto e toca em Começar. Na primeira vez, o app calibra o olhar sozinho.</p>
+    <p class="small" id="startTip">O cuidador apoia o celular na frente do rosto e toca em Começar. Na primeira vez, o app calibra o olhar sozinho.</p>
     <p class="warn" id="startErr" role="alert"></p>
   </div>
 </div>
@@ -52,7 +52,9 @@
 
     <div class="easy">
       <button type="button" id="calBtn" class="big">Calibrar o olhar</button>
-      <p class="small">Faça com o celular já firme no suporte (não na mão), de frente para o rosto, a uns 30 a 40 cm, com luz vindo de frente. A pessoa só precisa olhar para o ponto amarelo. Depois, o app continua se ajustando sozinho com as escolhas que ela não corrigir.</p>
+      <p class="small" id="calTip">Faça com o celular já firme no suporte (não na mão), de frente para o rosto, a uns 30 a 40 cm, com luz vindo de frente. A pessoa só precisa olhar para o ponto amarelo. Depois, o app continua se ajustando sozinho com as escolhas que ela não corrigir.</p>
+      <button type="button" id="anchorBtn" class="big alt">Recentrar o olhar (1 segundo)</button>
+      <p class="small">Use quando a pessoa mudou de posição: ela olha 1 segundo para o ponto no centro. O app também faz isso sozinho ao começar e quando o rosto volta. No teclado: tecla R.</p>
       <button type="button" id="testVoice" class="big alt">Testar a voz</button>
       <p class="small" id="voiceInfo"></p>
       <fieldset class="speed two"><legend>Óculos</legend>
@@ -94,7 +96,7 @@
         <button type="button" id="resetUsage">Zerar contagem de uso</button>
       </details>
       <details class="phr"><summary>Frases que ela mais usa</summary>
-        <p class="small">O app conta, só neste celular, as frases ditas e as palavras escritas. As frases escritas 2 vezes ou mais aparecem em Escrever &gt; "Mais usadas" (canto de baixo à direita, com o texto vazio), cada uma sempre no mesmo canto. As palavras dela vêm primeiro na palavra sugerida.</p>
+        <p class="small">O app conta, só neste aparelho, as frases ditas e as palavras escritas. As frases escritas 2 vezes ou mais aparecem em Escrever &gt; "Mais usadas" (canto de baixo à direita, com o texto vazio), cada uma sempre no mesmo canto. As palavras dela vêm primeiro na palavra sugerida.</p>
         <div class="small" id="learnInfo"></div>
         <button type="button" id="resetLearn">Zerar frases e palavras aprendidas</button>
       </details>
@@ -103,14 +105,14 @@
         <p class="small">As mudanças valem ao tocar em Fechar.</p>
       </details>
       <details class="phr" id="elBox"><summary>Voz mais natural (ElevenLabs)</summary>
-        <p class="small">Opcional. Com uma chave da ElevenLabs, as frases saem com uma voz mais natural. Precisa de internet; sem chave, sem internet ou sem crédito, o app usa a voz do celular sozinho. Frases repetidas não gastam crédito de novo.</p>
+        <p class="small">Opcional. Com uma chave da ElevenLabs, as frases saem com uma voz mais natural. Precisa de internet; sem chave, sem internet ou sem crédito, o app usa a voz do aparelho sozinho. Frases repetidas não gastam crédito de novo.</p>
         <label class="field">Chave da API da ElevenLabs<input type="password" id="elKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk_..."></label>
         <button type="button" id="elLoad" class="big alt">Buscar vozes</button>
         <label class="field">Voz<select id="elVoice"><option value="">(busque as vozes)</option></select></label>
         <label class="field">Qualidade<select id="elModel"></select></label>
         <button type="button" id="elTest" class="big alt">Testar a voz da ElevenLabs</button>
         <p class="small" id="elInfo"></p>
-        <p class="small">A chave fica guardada só neste celular. O texto falado é enviado à ElevenLabs para virar áudio. Para usar uma voz brasileira da Biblioteca de vozes, adicione-a em "Minhas vozes" no site e toque em Buscar vozes de novo.</p>
+        <p class="small">A chave fica guardada só neste aparelho. O texto falado é enviado à ElevenLabs para virar áudio. Para usar uma voz brasileira da Biblioteca de vozes, adicione-a em "Minhas vozes" no site e toque em Buscar vozes de novo.</p>
       </details>
       <details class="phr" id="aiBox"><summary>Ajuda da IA na escrita</summary>
         <p class="small">Com a IA, o menu da escrita ganha <b>Sugestões</b>: frases inteiras a partir de poucas letras e da conversa. Precisa de internet e de uma chave da Anthropic (paga por uso: o Haiku custa centavos por dia; o Opus, alguns reais num dia de muito uso). Sem chave ou sem internet, o app continua com as sugestões de palavras.</p>
@@ -118,10 +120,10 @@
         <label class="field">Modelo<select id="aiModel"></select></label>
         <button type="button" id="aiTest" class="big alt">Testar a IA</button>
         <p class="small" id="aiInfo"></p>
-        <p class="small">A chave fica guardada só neste celular. O texto digitado e as últimas frases faladas são enviados à Anthropic para gerar as sugestões.</p>
+        <p class="small">A chave fica guardada só neste aparelho. O texto digitado e as últimas frases faladas são enviados à Anthropic para gerar as sugestões.</p>
       </details>
       <a class="big link" href="prancha.html" target="_blank" rel="noopener">Prancha de papel para imprimir</a>
-      <p class="small">Tenha sempre uma impressa, para quando o celular, a câmera ou a bateria falharem.</p>
+      <p class="small">Tenha sempre uma impressa, para quando o aparelho, a câmera ou a bateria falharem.</p>
     </div>
 
     <details>
