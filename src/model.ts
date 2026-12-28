@@ -159,7 +159,12 @@ export function wordFor(state: AppState): string | null {
 /** Palavra para o menu (desde a 1ª letra): a que ela mais escreve, senão a do dicionário. */
 function menuWord(state: AppState): string | null {
   const token = lastToken(state.text);
-  return learnedWord(state.learned, token) ?? suggest(token);
+  const word = suggest(token);
+  // Palavra já completa (DE, COM): Espaço. Se só falta o acento (AGUA), a palavra certa.
+  if (word && plain(word) === plain(token)) return word === token ? null : word;
+  // A escrita já mostra a palavra no canto dela: aqui fica o Espaço, para MAR não virar só MARIDO.
+  if (state.freq && wordFor(state)) return null;
+  return learnedWord(state.learned, token) ?? word;
 }
 
 /** No menu com o texto vazio: "Mais usadas", se ela já tiver. */

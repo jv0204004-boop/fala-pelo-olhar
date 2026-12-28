@@ -21,7 +21,8 @@ ler sem acionar nada. Ao olhar para um canto, o botão primeiro só acende (temp
 a encher. Depois de cada escolha, é preciso voltar o olhar ao centro antes da próxima: a borda do centro
 pisca para lembrar.
 
-Na escrita, o Menu mostra a palavra sugerida (com acento) no lugar do Espaço, e o Falar fica a uma escolha.
+Na escrita, a palavra sugerida (com acento) aparece no canto de baixo à direita depois de 2 letras. O Menu tem o
+Espaço (ou a palavra com o acento certo: AGUA vira ÁGUA, já com o espaço), Apagar e Falar.
 
 Os Ajustes do cuidador têm cinco abas: Básico (calibrar, recentrar, testar a voz, óculos), Escolha, Frases,
 Voz e IA, e Avançado.

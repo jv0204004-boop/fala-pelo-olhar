@@ -504,7 +504,7 @@ export class BlinkGesture {
       return { event: 'single', closed: false, progress: 0, started };
     }
     // Progresso até a piscada ficar "firme" (para mostrar no olho do centro).
-    const progress = this.closed ? Math.min(1, (now - this.closedAt) / this.minMs) : 0;
+    const progress = this.closed ? Math.min(1, (now - this.closedAt) / (this.minMs || 1)) : 0;
     return { event: null, closed: this.closed, progress, started };
   }
 

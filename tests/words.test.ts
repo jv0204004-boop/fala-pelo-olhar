@@ -20,3 +20,9 @@ describe('sugestão de palavras', () => {
     expect(complete('AG', 'ÁGUA')).toBe('ÁGUA ');
   });
 });
+
+describe('palavras curtas', () => {
+  it('a palavra exata ganha das que só começam igual', () => {
+    for (const w of ['DE', 'COM', 'POR', 'A', 'O', 'E']) expect(suggest(w)).toBe(w);
+  });
+});

@@ -121,7 +121,11 @@ export class Camera {
           const r = this.landmarker.detectForVideo(v, now);
           this.badInRow = 0;
           this.fpsCount++;
-          if (now - this.fpsSince >= 2000) {
+          if (now - this.fpsSince > 3500) {
+            // Pausa (outra janela na frente, câmera religada): não é lentidão, recomeça a conta.
+            this.fpsCount = 0;
+            this.fpsSince = now;
+          } else if (now - this.fpsSince >= 2000) {
             this.fps = Math.round((this.fpsCount * 1000) / (now - this.fpsSince));
             this.fpsCount = 0;
             this.fpsSince = now;
