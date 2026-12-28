@@ -17,8 +17,8 @@ describe('IA na escrita', () => {
     const s = { ...initialState(), ai: true, screen: { name: 'menu' as const }, text: 'QUERO AG' };
     expect(buttonsFor(s, DEFAULT_PHRASES)[0].label).toBe('Sugestões');
   });
-  it('sem IA, o menu continua com a palavra sugerida', () => {
-    const s = { ...initialState(), screen: { name: 'menu' as const }, text: 'QUERO AG' };
+  it('sem IA, no alfabeto, o menu continua com a palavra sugerida', () => {
+    const s = { ...initialState(), freq: false, screen: { name: 'menu' as const }, text: 'QUERO AG' };
     expect(buttonsFor(s, DEFAULT_PHRASES)[0].label).toBe('ÁGUA');
   });
   it('pensando enquanto a IA não responde', () => {

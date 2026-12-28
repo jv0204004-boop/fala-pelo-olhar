@@ -119,6 +119,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   // quando ela abrir Sugestões. Cada texto é pedido uma vez só (cache).
   const aiCache = new Map<string, string[]>();
   let aiFor = '';
+  let aiFailedAt = 0;
   let aiTimer: number | undefined;
   let aiAbort: AbortController | null = null;
   const AI_SCREENS = ['write', 'group', 'trio', 'menu', 'suggest', 'keys', 'others', 'rare'];
@@ -127,13 +128,20 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     state.freq = settings.writeLayout === 'freq';
     if (!state.ai || !AI_SCREENS.includes(state.screen.name)) return;
     const key = `${state.text.trim()}|${state.history.slice(-3).join('|')}`;
-    if (key === aiFor) return;
+    if (key === aiFor) {
+      // Mesmo texto (por exemplo, ao aceitar uma frase): usa o que já chegou.
+      state.aiSuggestions ??= aiCache.get(key) ?? null;
+      // Depois de uma falha, só tenta de novo passado um tempo; enquanto isso valem as palavras do app.
+      if (!aiFailedAt || performance.now() - aiFailedAt < 15000) return;
+    } else {
+      state.aiSuggestions = null;
+    }
     aiFor = key;
+    aiFailedAt = 0;
     clearTimeout(aiTimer);
     aiAbort?.abort();
     const cached = aiCache.get(key);
-    state.aiSuggestions = cached ?? null;
-    if (cached) return;
+    if (cached) { state.aiSuggestions = cached; return; }
     const text = state.text, history = [...state.history];
     aiTimer = window.setTimeout(() => {
       const ctl = new AbortController();
@@ -150,7 +158,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
           if (aiFor !== key || ctl.signal.aborted) return;
           // Sem IA agora: a tela de sugestões mostra as palavras do próprio app.
           state.aiSuggestions = [];
-          aiFor = '';
+          aiFailedAt = performance.now();
           const msg = aiErrorText(err);
           if (msg) status(msg);
           if (state.screen.name === 'suggest') render();
@@ -177,12 +185,22 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   }
 
   // ---------- Escolha ----------
-  function choose(i: number): void {
+  /** byGaze: escolha feita com os olhos (só essas contam no acerto e ajustam a calibração). */
+  function choose(i: number, byGaze = false): void {
     if (!started) return;
+    const before = state.screen;
+    applyChoice(i, byGaze);
+    // Mudou a tela: no modo piscada, o mesmo canto só vale de novo depois de o olhar sair dele.
+    // Sem isso, uma piscada natural logo depois de Chamar parava o alarme.
+    // Na mesma tela (Apagar, Sim) dá para repetir sem sair do canto.
+    leaveCorner = isDuo() || state.screen !== before ? i : null;
+    // Depois do desenho da tela, que refaz as classes dos cantos.
     const el = corners[i];
     el.classList.remove('picked');
     void el.offsetWidth;
     el.classList.add('picked');
+  }
+  function applyChoice(i: number, byGaze: boolean): void {
     dwell.consume();
     armSince = performance.now();
     confirmSound(true);
@@ -207,7 +225,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     const b = buttons[i];
     if (!b) return;
     const t = b.action.type;
-    noteChoice(i, t === 'erase' || t === 'clear' || (t === 'go' && b.kind === 'back' && b.label === 'Voltar'));
+    if (byGaze) noteChoice(i, t === 'erase' || t === 'clear' || (t === 'go' && b.kind === 'back' && b.label === 'Voltar'));
     const r = reduce(state, b.action);
     state = r.state;
     r.effects.forEach(run);
@@ -228,7 +246,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   function prefetchPhrases(): void {
     if (!useEleven()) return;
     const texts = [...Object.values(settings.phrases).flat(), 'Sim', 'Não', 'Não sei'];
-    prefetch(texts, settings.elKey, settings.elVoice, settings.elModel);
+    void prefetch(texts, settings.elKey, settings.elVoice, settings.elModel);
   }
 
   function run(e: Effect): void {
@@ -248,7 +266,10 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       e.preventDefault();
       // O Tobii também pode clicar sozinho (auto clique ou piscada). Se o app já escolheu com
       // esta mesma olhada, o clique dele não pode escolher de novo na tela seguinte.
-      if (settings.inputMode === 'tobii' && dwell.waiting) return;
+      if (settings.inputMode === 'tobii') {
+        if (dwell.waiting) return;
+        steady.force(i);
+      }
       // Toque ou clique do cuidador sempre escolhe na hora, exceto na varredura.
       if (settings.inputMode !== 'scan') choose(i);
     });
@@ -272,7 +293,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     scanTimer = undefined;
   }
   function scanSelect(): void {
-    if (settings.inputMode !== 'scan' || !started) return;
+    if (settings.inputMode !== 'scan' || !started || isOverlayOpen()) return;
     const i = scan.select();
     choose(i);
     startScan();
@@ -307,6 +328,8 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   let undoOk = false;
   let armTarget: number | null = null;
   let armSince = 0;
+  /** Canto recém-escolhido, que o olhar precisa deixar antes de valer de novo (modo piscada). */
+  let leaveCorner: number | null = null;
   const armMs = () => Math.round(settings.dwellMs * 0.5);
   const blinkMode = () => settings.inputMode === 'gaze' && settings.confirm === 'blink' && !test;
   function focusBefore(t: number): { f: number | null; armed: boolean } {
@@ -353,7 +376,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       if (pending) { clearTimeout(pending.timer); pending = null; }
       if (lastChoice && now - lastChoice.at < 4000) { usage.corrected[lastChoice.k]++; saveUsage(store, usage); lastChoice = null; }
     }
-    if (settings.inputMode !== 'gaze' || test || isDuo() || !settings.gazeModel || k > 3) return;
+    if (settings.inputMode !== 'gaze' || test || isDuo() || !settings.gazeModel || k < 0 || k > 3) return;
     usage.chosen[k]++;
     saveUsage(store, usage);
     if (isCorrection) return;
@@ -527,7 +550,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
         heldFocus = e.armed ? e.f : null;
         undoOk = e.f !== null;
       }
-      if (g.event === 'single' && heldFocus !== null) { const k = heldFocus; heldFocus = null; choose(k); }
+      if (g.event === 'single' && heldFocus !== null) { const k = heldFocus; heldFocus = null; choose(k, true); }
       else if (g.event === 'double' && undoOk) { heldFocus = null; undoStep(); }
       else if (g.event) heldFocus = null;
     }
@@ -550,8 +573,15 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     }
   }
 
-  async function ensureCamera(): Promise<boolean> {
-    if (camera?.running) return true;
+  // Uma ligação por vez: Começar pede a câmera em dois lugares, e duas ligações juntas
+  // deixavam duas câmeras analisando o rosto ao mesmo tempo (metade da velocidade).
+  let cameraStarting: Promise<boolean> | null = null;
+  function ensureCamera(): Promise<boolean> {
+    if (camera?.running) return Promise.resolve(true);
+    cameraStarting ??= startCamera().finally(() => { cameraStarting = null; });
+    return cameraStarting;
+  }
+  async function startCamera(): Promise<boolean> {
     try {
       if (!camera) {
         let mod: typeof import('./camera');
@@ -616,20 +646,24 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       if (blinkMode()) {
         // Modo piscada: o olhar só acende. Com os olhos fechados, fica aceso o que estava antes.
         if (target !== armTarget) { armTarget = target; armSince = now; }
-        const p = target === null ? 0 : Math.min(1, (now - armSince) / armMs());
+        // Olhos fechados também deixam sem alvo, mas piscar não é sair do canto.
+        if (leaveCorner !== null && target !== leaveCorner && !(target === null && blink.closed)) leaveCorner = null;
+        const locked = leaveCorner !== null;
+        if (locked) armSince = now;
+        const p = target === null || locked ? 0 : Math.min(1, (now - armSince) / armMs());
         focusLog.push({ t: now, f: target, armed: p >= 1 });
         while (focusLog.length && now - focusLog[0].t > 3000) focusLog.shift();
         // Enchendo = olhar firmando; cheio = pronta para a piscada.
         if (gesture.closed || gesture.pending) setFocus(heldFocus, heldFocus === null ? 0 : 1);
         else setFocus(target, p);
         corners.forEach((el) => el.classList.toggle('ready', p >= 1 && el.classList.contains('focus')));
-        $('center').classList.remove('wait');
+        $('center').classList.toggle('wait', locked);
       } else {
         const u = dwell.update(target, now);
         setFocus(u.focus, u.progress);
         // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
         $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode !== 'mouse');
-        if (u.selected !== null) choose(u.selected);
+        if (u.selected !== null) choose(u.selected, settings.inputMode === 'gaze');
       }
     }
     // Sem escolha por 20 s no meio da divisão, volta para a lista completa.
@@ -703,9 +737,18 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     $('calMsg').textContent = '';
   }
 
+  let calibrationAsked = false;
   async function calibrate(): Promise<void> {
-    if (!(await ensureCamera())) return;
+    // Enquanto a câmera liga, outro pedido não pode abrir uma segunda calibração.
+    if (calibrating || calibrationAsked) return;
+    calibrationAsked = true;
+    const ok = await ensureCamera();
+    calibrationAsked = false;
+    if (!ok) return;
     calibrating = true;
+    // Um recentrar em andamento seguraria os quadros da calibração.
+    anchoring = null; anchorWanted = false;
+    $('center').classList.remove('anchor');
     closeSettings();
     const ov = $('calib'), dot = $('dot'), msg = $('calMsg');
     ov.classList.add('show');
@@ -795,11 +838,13 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     if (cancelled) {
       ov.classList.remove('show');
       calibrating = false;
+      applyMode();
       return status('Calibração cancelada.');
     }
     if (!model) {
       ov.classList.remove('show');
       calibrating = false;
+      applyMode();
       return status('Não deu para calibrar: o rosto sumiu muitas vezes. Tente com mais luz.');
     }
 
@@ -882,13 +927,15 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   }
   async function startTest(): Promise<void> {
     // Com o Tobii o teste usa o cursor: não precisa de câmera nem da calibração do app.
-    if (settings.inputMode !== 'tobii') {
+    const tobii = settings.inputMode === 'tobii';
+    if (!tobii) {
       if (!settings.gazeModel) { $('camInfo').textContent = 'Calibre o olhar antes do teste.'; return; }
       if (!(await ensureCamera())) return;
-      settings.inputMode = 'gaze';
     }
-    applyMode();
+    // Fecha antes de trocar o modo: fechar relê o formulário, que ainda pode estar em varredura.
     closeSettings();
+    if (!tobii) settings.inputMode = 'gaze';
+    applyMode();
     test = { trial: 0, total: 20, hits: 0, target: -1, order: testOrder(), result: emptyTest() };
     nextTarget();
   }
@@ -906,6 +953,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   }
 
   // ---------- Modos ----------
+  const needsCamera = () => settings.inputMode === 'gaze' || (settings.inputMode === 'scan' && settings.blinkSelect);
   function applyMode(): void {
     stopScan();
     dwell.reset();
@@ -917,14 +965,10 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     blink.longMs = settings.blinkMs;
     setFocus(null, 0);
     if (settings.inputMode === 'scan') startScan();
-    if (settings.inputMode === 'gaze') {
-      if (!settings.gazeModel) status('Olhar não calibrado: em Ajustes, toque em Calibrar o olhar.');
-      if (started) void ensureCamera();
-    }
-    if (settings.inputMode === 'tobii') {
-      if (camera?.running) stopCamera();
-      status('');
-    }
+    if (settings.inputMode === 'gaze' && !settings.gazeModel) status('Olhar não calibrado: em Ajustes, toque em Calibrar o olhar.');
+    // A câmera acompanha o modo: olhar e varredura com piscada precisam dela; os outros, não.
+    if (needsCamera()) { if (started) void ensureCamera(); }
+    else if (camera?.running && !calibrating) stopCamera();
   }
 
   // ---------- Ajustes ----------
@@ -944,10 +988,11 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     if (started) prefetchPhrases();
     $('settings').classList.remove('show');
     duo.reset(duoAll());
+    // O aviso de antes pode ser do modo antigo (como a dica da piscada).
+    status('');
     applyMode();
     render();
-    gesture.reset(); heldFocus = null; applyBlinkFirm();
-    if (!$('status').textContent) status('');
+    gesture.reset(); heldFocus = null; leaveCorner = null; applyBlinkFirm();
     // Trocou para um perfil (com ou sem óculos) ainda sem calibração: calibra agora.
     if (started && settings.inputMode === 'gaze' && !settings.gazeModel && !calibrating) void calibrate();
   }
@@ -991,6 +1036,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   $('readerBtn').addEventListener('click', () => {
     settings.inputMode = settings.inputMode === 'tobii' ? 'gaze' : 'tobii';
     saveSettings(store, settings);
+    status('');
     applyMode();
     syncStart();
   });
@@ -1103,7 +1149,8 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       blinkMs: Number($<HTMLInputElement>('blinkMs').value),
       dwellMs: Number($<HTMLInputElement>('dwellMs').value),
       scanMs: Number($<HTMLInputElement>('scanMs').value),
-      voiceURI: $<HTMLSelectElement>('voice').value,
+      // Lista ainda vazia (vozes carregando): mantém a voz escolhida antes.
+      voiceURI: $<HTMLSelectElement>('voice').value || settings.voiceURI,
       phrases,
     });
   }

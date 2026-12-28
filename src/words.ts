@@ -36,7 +36,8 @@ export function lastToken(text: string): string {
 export function suggest(prefix: string): string | null {
   if (!prefix) return null;
   const p = plain(prefix);
-  const w = WORDS.find((word) => plain(word).startsWith(p));
+  // A palavra exata vem antes: DE, COM e POR são palavras prontas, não só o começo de outras.
+  const w = WORDS.find((word) => plain(word) === p) ?? WORDS.find((word) => plain(word).startsWith(p));
   return w ? w.toUpperCase() : null;
 }
 

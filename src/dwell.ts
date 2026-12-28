@@ -82,6 +82,12 @@ export class SteadyTarget {
     return this.current;
   }
 
+  /** Clique num botão: ele já é o alvo, e só deixa de ser quando o cursor sair. */
+  force(target: number): void {
+    this.current = target;
+    this.candidate = target;
+  }
+
   reset(): void {
     this.current = null;
     this.candidate = null;

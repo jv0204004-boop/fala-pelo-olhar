@@ -204,4 +204,19 @@ describe('escrita por frequência (padrão)', () => {
     const s = pressAll([...W, 2, 3]).state;
     expect(buttonsFor(s, DEFAULT_PHRASES)[2].label).toBe('Menu');
   });
+  const menuOf = (text: string) => buttonsFor({ ...initialState(), text, screen: { name: 'menu' } }, DEFAULT_PHRASES)[0];
+  const cornerOf = (text: string) => buttonsFor({ ...initialState(), text, screen: { name: 'write' } }, DEFAULT_PHRASES)[3];
+  it('palavras curtas podem ser terminadas com espaço', () => {
+    for (const w of ['O', 'DE', 'COM']) {
+      const s = { ...initialState(), text: `QUERO ${w}`, screen: { name: 'menu' } as const };
+      expect(menuOf(s.text).label).toBe('Espaço');
+      expect(reduce(s, menuOf(s.text).action).state.text).toBe(`QUERO ${w} `);
+    }
+    expect(cornerOf('COPO DE').label).toBe('Menu');
+  });
+  it('começo de palavra conhecida: a palavra fica na escrita e o Espaço no menu', () => {
+    expect(cornerOf('MAR').label).toBe('MARIDO');
+    expect(menuOf('MAR').label).toBe('Espaço');
+    expect(menuOf('AGUA').label).toBe('ÁGUA');
+  });
 });

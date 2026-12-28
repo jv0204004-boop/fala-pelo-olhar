@@ -61,9 +61,13 @@ function fetchAudio(text: string, key: string, voice: string, model: ElevenModel
 }
 
 let current: AudioBufferSourceNode | null = null;
+/** Número do último pedido de fala. */
+let turn = 0;
+let prefetchTurn = 0;
 
 /** Fala com a ElevenLabs. Lança erro se não der (quem chama usa a voz do aparelho). */
 export async function elevenSpeak(ctx: AudioContext, text: string, key: string, voice: string, model: ElevenModel): Promise<void> {
+  const mine = ++turn;
   const buf = await fetchAudio(text, key, voice, model);
   // decodeAudioData consome o buffer: decodifica uma cópia para o cache continuar valendo.
   const audio = await ctx.decodeAudioData(buf.slice(0));
@@ -72,6 +76,8 @@ export async function elevenSpeak(ctx: AudioContext, text: string, key: string, 
     // O iPhone às vezes não libera o som sem um toque: aí a voz do aparelho fala no lugar.
     if ((ctx.state as string) !== 'running') throw new Error('áudio bloqueado');
   }
+  // Enquanto este áudio chegava, ela escolheu outra frase: vale a mais nova.
+  if (mine !== turn) return;
   try { current?.stop(); } catch { /* já parou */ }
   const src = ctx.createBufferSource();
   src.buffer = audio;
@@ -80,9 +86,16 @@ export async function elevenSpeak(ctx: AudioContext, text: string, key: string, 
   current = src;
 }
 
-/** Gera antes as frases prontas, para tocarem sem espera. Erros são ignorados. */
-export function prefetch(texts: string[], key: string, voice: string, model: ElevenModel): void {
-  for (const t of texts) fetchAudio(t, key, voice, model).catch(() => {});
+/**
+ * Gera antes as frases prontas, para tocarem sem espera. Uma por vez: a ElevenLabs limita os
+ * pedidos simultâneos, e pedir todas juntas fazia a maioria falhar. Erros são ignorados.
+ */
+export async function prefetch(texts: string[], key: string, voice: string, model: ElevenModel): Promise<void> {
+  const mine = ++prefetchTurn;
+  for (const t of texts) {
+    if (mine !== prefetchTurn) return;
+    try { await fetchAudio(t, key, voice, model); } catch { /* fica para quando for falada */ }
+  }
 }
 
 export function elevenErrorText(err: unknown): string {
