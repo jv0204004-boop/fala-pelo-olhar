@@ -1,5 +1,6 @@
 import './style.css';
-import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
+import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, HUBS, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
+import { iconSvg, isPicto } from './icons';
 import { DwellTimer } from './dwell';
 import { deviceName, isMobile } from './device';
 import { DuoPicker, duoItems, sideOf } from './duo';
@@ -45,17 +46,32 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
         it.textContent = t;
         return it;
       }));
+      el.querySelector('.pic')!.replaceChildren();
       el.className = 'corner duo-side';
       if (calling) el.classList.add('alert');
       else if (lines.length === 1) el.classList.add(sides[i][0].kind ?? 'answer');
       el.style.setProperty('--n', String(lines.length));
       el.setAttribute('aria-label', lines.join(', '));
     });
+    $('center').classList.remove('writing');
     $('title').textContent = calling ? 'Chamando' : duo.atStart ? 'Olhe para um lado' : 'Continue: olhe para um lado';
     const text = $('text');
     text.classList.remove('typing');
     text.textContent = calling ? 'Chamando! Este aviso não liga para ninguém.' : state.lastSpoken;
     setFocus(focusIndex, 0);
+  }
+
+  /** Desenho do cartão: um sinal, um desenho em fundo branco ou as miniaturas do grupo. */
+  function drawIcon(el: HTMLElement, b: Button): void {
+    const box = el.querySelector<HTMLElement>('.pic')!;
+    const names = b.preview ?? (b.icon ? [b.icon] : []);
+    box.className = `pic${b.preview ? ' many' : ''}`;
+    box.replaceChildren(...names.map((n) => {
+      const it = document.createElement('i');
+      it.className = isPicto(n) ? 'picto' : 'sign';
+      it.innerHTML = iconSvg(n); // só desenhos do próprio app (icons.ts)
+      return it;
+    }));
   }
 
   function render(): void {
@@ -72,6 +88,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     corners.forEach((el, i) => {
       const b = buttons[i];
       el.querySelector('span')!.textContent = b.label;
+      drawIcon(el, b);
       el.className = 'corner';
       if (b.kind) el.classList.add(b.kind);
       if (!test && !state.freq && (s === 'write' || s === 'group') && i < 3) el.classList.add('letters');
@@ -79,16 +96,18 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
       if (!test && s === 'keys' && buttons[i].action.type === 'letter') el.classList.add('letter');
       if (!test && state.freq && s === 'write' && i < 2) el.classList.add('letters');
       if (!test && (s === 'others' || s === 'rare') && buttons[i].action.type === 'go' && (buttons[i].action as { screen: { name: string } }).screen.name === 'keys') el.classList.add('letters');
-      if (!test && s === 'category' && i < 3) el.classList.add('phrase');
-      if (!test && s === 'suggest' && i < 2) el.classList.add('phrase');
+      if (b.icon || b.preview) el.classList.add('pictured');
+      if (b.phrase) el.classList.add('phrase');
+      if (!test && s === 'suggest' && i < 2) el.classList.add('sentence');
       el.style.removeProperty('--n');
       el.setAttribute('aria-label', b.label || 'vazio');
     });
     document.querySelectorAll('#mini span').forEach((el, i) => { el.textContent = buttons[i]?.label ?? ''; });
     const writing = ['write', 'group', 'trio', 'menu', 'suggest', 'spoken', 'keys', 'others', 'rare'].includes(s);
-    $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? `Frases · ${CATEGORY_LABELS[state.screen.cat]}` : SCREEN_TITLES[s];
+    $('title').textContent = test ? 'Teste de precisão' : state.screen.name === 'category' ? CATEGORY_LABELS[state.screen.cat] : state.screen.name === 'hub' ? HUBS[state.screen.hub].label : SCREEN_TITLES[s];
     const text = $('text');
     text.classList.toggle('typing', writing && !test);
+    $('center').classList.toggle('writing', writing && !test);
     if (test) text.textContent = `Alvo ${test.trial} de ${test.total} · ${test.hits} acertos`;
     else if (s === 'call') text.textContent = 'Chamando! Este aviso não liga para ninguém.';
     else text.textContent = writing ? state.text : state.lastSpoken;
@@ -901,6 +920,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     if (test) { clearTimeout(test.timer); test = null; render(); }
     stopScan();
     fillForm();
+    showTab('basico');
     $('settings').classList.add('show');
   }
   function closeSettings(): void {
@@ -945,6 +965,15 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   $('anchorBtn').addEventListener('click', () => { closeSettings(); anchorWanted = true; });
 
   $('setForm').addEventListener('submit', (e) => e.preventDefault());
+
+  // Ajustes em abas: cada assunto numa página curta, com as abas sempre à vista.
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('#setTabs button')];
+  function showTab(name: string): void {
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    document.querySelectorAll<HTMLElement>('.page').forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
+    $('setBody').scrollTop = 0;
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab!)));
 
   function fillForm(): void {
     const f = $<HTMLFormElement>('setForm');

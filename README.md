@@ -11,8 +11,10 @@ comunicação nem serve como único meio de pedir ajuda: o botão Chamar só toc
 
 1. Apoie o celular num suporte, de frente para o rosto.
 2. Toque em **Começar**. Na primeira vez, o app calibra o olhar sozinho: a pessoa olha para o ponto amarelo.
-3. A tela inicial já mostra as frases: **Conversa**, **Pedidos**, **Frio e calor** e **Mais**
-   (Sim ou não, Escrever e Chamar). Duas escolhas com o olhar falam uma frase, e o app volta ao início.
+3. A tela inicial tem **Conversa**, **Pedidos**, **Corpo** e **Mais** (Sim ou não, Escrever e Chamar).
+   Conversa abre as frases direto (duas escolhas). Pedidos e Corpo abrem três grupos cada um, com miniaturas
+   das frases (três escolhas). Frases prontas são cartões amarelos com desenho. Depois de falar, o app volta ao início.
+   O desenho é escolhido pelas palavras da frase, também nas que o cuidador escreve em Ajustes > Frases.
 
 O centro é o lugar de descanso: ali aparece um mapa pequeno com as quatro opções da tela, para a pessoa
 ler sem acionar nada. Ao olhar para um canto, o botão primeiro só acende (tempo para ler) e depois começa
@@ -21,13 +23,13 @@ pisca para lembrar.
 
 Na escrita, o Menu mostra a palavra sugerida (com acento) no lugar do Espaço, e o Falar fica a uma escolha.
 
-Nos Ajustes do cuidador ficam só três coisas à vista: calibrar o olhar, testar a voz e o tempo para
-escolher (Devagar, Normal, Rápido). O resto fica em Opções avançadas.
+Os Ajustes do cuidador têm cinco abas: Básico (calibrar, recentrar, testar a voz, óculos), Escolha, Frases,
+Voz e IA, e Avançado.
 
 ## Modo esquerda e direita
 
-Em Ajustes > Tela, escolha **Esquerda e direita**. Todas as frases, Sim, Não e Chamar ajuda ficam em duas
-colunas. A pessoa olha para o lado onde está o que quer: aquele lado vira a nova lista, dividida de novo,
+Em Ajustes > Escolha > Tela, escolha **Esquerda e direita**. As frases de Conversa, Comer e banheiro e Frio e
+calor, mais Sim, Não e Chamar ajuda, ficam em duas colunas. A pessoa olha para o lado onde está o que quer: aquele lado vira a nova lista, dividida de novo,
 até sobrar uma opção, que é falada (no máximo quatro olhadas). Só usa o olhar na horizontal, que é o mais
 confiável numa câmera de celular, e aproveita a calibração que já existe. Fechar os olhos por um instante,
 ou ficar 20 segundos sem escolher, volta para a lista completa. Funciona melhor com o celular deitado.
@@ -68,12 +70,15 @@ npm test         # testes automáticos
 npm run build    # gera a pasta dist/ para publicar em qualquer hospedagem https
 ```
 
+- `src/icons.ts`: desenhos dos cartões e regra que escolhe o desenho pela frase.
 - `src/model.ts`: telas, botões e escrita (sem dependência de navegador).
 - `src/dwell.ts` e `src/scan.ts`: escolha por tempo e varredura.
 - `src/gaze.ts`: sinais dos olhos, calibração por canto, suavização e piscada longa.
 - `src/camera.ts`: câmera frontal e MediaPipe. O modelo e os arquivos WASM estão em `public/mediapipe/`,
   então o app não depende de outros servidores depois de aberto.
 - `src/main.ts`: interface, entradas e ajustes.
+
+Desenhos dos cartões: [OpenMoji](https://openmoji.org), licença CC BY-SA 4.0. Sinais dos botões: Lucide, licença ISC.
 
 O modelo `face_landmarker.task` vem do Google MediaPipe (licença Apache 2.0).
 

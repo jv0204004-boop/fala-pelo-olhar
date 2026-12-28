@@ -1,7 +1,7 @@
 // Modo esquerda e direita: todas as opções ficam em duas colunas. Cada olhada para um
 // lado fica só com aquela metade, até sobrar uma opção, que é falada.
 // Só usa o olhar na horizontal, que é o mais confiável numa câmera comum.
-import { Action, CATEGORIES, Phrases } from './model';
+import { Action, Phrases, QUICK_CATEGORIES } from './model';
 
 export interface DuoItem {
   label: string;
@@ -16,7 +16,7 @@ export function duoItems(phrases: Phrases, usual: string[] = []): DuoItem[] {
   return [
     said('Sim'),
     said('Não'),
-    ...CATEGORIES.flatMap((c) => phrases[c].map(said)),
+    ...QUICK_CATEGORIES.flatMap((c) => phrases[c].map(said)),
     // Frases que ela mais escreveu (sempre no fim, na mesma ordem dos cantos de "Mais usadas").
     ...usual.map((t) => said(cap(t))),
     { label: 'Chamar ajuda', action: { type: 'call' }, kind: 'alert' },

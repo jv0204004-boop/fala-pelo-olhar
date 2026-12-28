@@ -16,10 +16,10 @@
 <body>
 <div id="app">
   <main id="board" aria-live="polite">
-    <button class="corner" data-i="0"><span></span><i class="fill"></i></button>
-    <button class="corner" data-i="1"><span></span><i class="fill"></i></button>
-    <button class="corner" data-i="2"><span></span><i class="fill"></i></button>
-    <button class="corner" data-i="3"><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="0"><div class="pic" aria-hidden="true"></div><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="1"><div class="pic" aria-hidden="true"></div><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="2"><div class="pic" aria-hidden="true"></div><span></span><i class="fill"></i></button>
+    <button class="corner" data-i="3"><div class="pic" aria-hidden="true"></div><span></span><i class="fill"></i></button>
     <section id="center" aria-label="Área de descanso">
       <div class="top">
         <b id="title">Início</b>
@@ -49,62 +49,75 @@
 <div id="settings" class="overlay" role="dialog" aria-modal="true" aria-labelledby="setTitle">
   <form class="card wide" id="setForm">
     <div class="row head"><h2 id="setTitle">Ajustes do cuidador</h2><button type="button" id="closeSet" class="primary">Fechar</button></div>
-
-    <div class="easy">
-      <button type="button" id="calBtn" class="big">Calibrar o olhar</button>
+    <div id="setTabs" role="tablist" aria-label="Assuntos">
+      <button type="button" role="tab" data-tab="basico" aria-controls="tab-basico" aria-selected="true">Básico</button>
+      <button type="button" role="tab" data-tab="escolha" aria-controls="tab-escolha" aria-selected="false">Escolha</button>
+      <button type="button" role="tab" data-tab="frases" aria-controls="tab-frases" aria-selected="false">Frases</button>
+      <button type="button" role="tab" data-tab="voz" aria-controls="tab-voz" aria-selected="false">Voz e IA</button>
+      <button type="button" role="tab" data-tab="avancado" aria-controls="tab-avancado" aria-selected="false">Avançado</button>
+    </div>
+    <div id="setBody">
+      <div class="page easy" id="tab-basico" role="tabpanel">
+<button type="button" id="calBtn" class="big">Calibrar o olhar</button>
       <p class="small" id="calTip">Faça com o celular já firme no suporte (não na mão), de frente para o rosto, a uns 30 a 40 cm, com luz vindo de frente. A pessoa só precisa olhar para o ponto amarelo. Depois, o app continua se ajustando sozinho com as escolhas que ela não corrigir.</p>
       <button type="button" id="anchorBtn" class="big alt">Recentrar o olhar (1 segundo)</button>
       <p class="small">Use quando a pessoa mudou de posição: ela olha 1 segundo para o ponto no centro. O app também faz isso sozinho ao começar e quando o rosto volta. No teclado: tecla R.</p>
       <button type="button" id="testVoice" class="big alt">Testar a voz</button>
       <p class="small" id="voiceInfo"></p>
-      <fieldset class="speed two"><legend>Óculos</legend>
+<fieldset class="speed two"><legend>Óculos</legend>
         <label><input type="radio" name="glasses" value="sem"><span>Sem óculos</span></label>
         <label><input type="radio" name="glasses" value="com"><span>Com óculos</span></label>
       </fieldset>
       <p class="small">Cada um tem a sua calibração. Ao trocar, o app usa a calibração certa ou calibra na hora.</p>
-      <fieldset class="speed two"><legend>Para escolher</legend>
+<p class="small" id="camInfo"></p>
+<p class="small">O vídeo da câmera é processado neste aparelho e nunca é gravado nem enviado.
+      O botão Chamar só toca um som aqui: ele não liga para ninguém.</p>
+      </div>
+      <div class="page easy" id="tab-escolha" role="tabpanel" hidden>
+<fieldset class="speed two"><legend>Para escolher</legend>
         <label><input type="radio" name="confirm" value="blink"><span>Olhar e piscar</span></label>
         <label><input type="radio" name="confirm" value="dwell"><span>Só olhar</span></label>
       </fieldset>
       <p class="small">Olhar e piscar: olhando, a opção acende e enche; cheia, uma piscada normal escolhe. Duas piscadas seguidas apagam a última letra ou voltam. Piscar lendo ou olhando o centro não escolhe nada. Só olhar: a opção enche e é escolhida sozinha.</p>
-      <fieldset class="speed two"><legend>Escrever</legend>
-        <label><input type="radio" name="writeLayout" value="freq"><span>Mais usadas</span></label>
-        <label><input type="radio" name="writeLayout" value="abc"><span>Alfabeto</span></label>
-      </fieldset>
-      <p class="small">Mais usadas: A E S O e R I D N em cima, a 2 olhadas; depois de 2 letras, o canto de baixo à direita mostra a palavra inteira. Alfabeto: a escrita antiga, ABC DEF GHI, com 3 olhadas por letra.</p>
-      <fieldset class="speed two"><legend>Piscada</legend>
-        <label><input type="radio" name="blinkFirm" value="normal"><span>Normal</span></label>
-        <label><input type="radio" name="blinkFirm" value="firme"><span>Firme</span></label>
-      </fieldset>
-      <p class="small">Use Firme só se o app estiver escolhendo sem querer: aí é preciso fechar os olhos por meio segundo.</p>
-      <fieldset class="speed two"><legend>Tela</legend>
-        <label><input type="radio" name="layout" value="quad"><span>Quatro cantos</span></label>
-        <label><input type="radio" name="layout" value="duo"><span>Esquerda e direita</span></label>
-      </fieldset>
-      <p class="small">Esquerda e direita: todas as frases em duas colunas; cada olhada fica com um lado, até sobrar uma. É mais fácil quando olhar para cima ou para baixo falha. Fechar os olhos por um instante volta ao começo.</p>
-      <fieldset class="speed"><legend>Tempo para escolher olhando</legend>
+<fieldset class="speed"><legend>Tempo para escolher olhando</legend>
         <label><input type="radio" name="speed" value="2500"><span>Devagar</span></label>
         <label><input type="radio" name="speed" value="1500"><span>Normal</span></label>
         <label><input type="radio" name="speed" value="1000"><span>Rápido</span></label>
       </fieldset>
-      <p class="small" id="camInfo"></p>
-      <details class="phr" id="precBox"><summary>Precisão do olhar</summary>
-        <div class="small" id="precInfo"></div>
-        <button type="button" id="testBtn2" class="big alt">Testar precisão (20 alvos, 5 por canto)</button>
-        <button type="button" id="copyReport" class="big">Copiar relatório</button>
-        <p class="small" id="copyInfo">O relatório mostra o acerto de cada canto na calibração, no teste e no uso (escolhas corrigidas logo depois contam como erro). Mande para quem cuida do app.</p>
-        <button type="button" id="resetUsage">Zerar contagem de uso</button>
-      </details>
-      <details class="phr"><summary>Frases que ela mais usa</summary>
+<fieldset class="speed two"><legend>Piscada</legend>
+        <label><input type="radio" name="blinkFirm" value="normal"><span>Normal</span></label>
+        <label><input type="radio" name="blinkFirm" value="firme"><span>Firme</span></label>
+      </fieldset>
+      <p class="small">Use Firme só se o app estiver escolhendo sem querer: aí é preciso fechar os olhos por meio segundo.</p>
+<fieldset class="speed two"><legend>Tela</legend>
+        <label><input type="radio" name="layout" value="quad"><span>Quatro cantos</span></label>
+        <label><input type="radio" name="layout" value="duo"><span>Esquerda e direita</span></label>
+      </fieldset>
+      <p class="small">Esquerda e direita: as frases principais em duas colunas; cada olhada fica com um lado, até sobrar uma. É mais fácil quando olhar para cima ou para baixo falha. Fechar os olhos por um instante volta ao começo.</p>
+<fieldset class="speed two"><legend>Escrever</legend>
+        <label><input type="radio" name="writeLayout" value="freq"><span>Mais usadas</span></label>
+        <label><input type="radio" name="writeLayout" value="abc"><span>Alfabeto</span></label>
+      </fieldset>
+      <p class="small">Mais usadas: A E S O e R I D N em cima, a 2 olhadas; depois de 2 letras, o canto de baixo à direita mostra a palavra inteira. Alfabeto: a escrita antiga, ABC DEF GHI, com 3 olhadas por letra.</p>
+      </div>
+      <div class="page easy" id="tab-frases" role="tabpanel" hidden>
+<section class="sec"><h3>Editar as frases</h3>
+        <div id="phraseFields"></div>
+        <p class="small">As mudanças valem ao tocar em Fechar.</p>
+      </section>
+<section class="sec"><h3>Frases que ela mais usa</h3>
         <p class="small">O app conta, só neste aparelho, as frases ditas e as palavras escritas. As frases escritas 2 vezes ou mais aparecem em Escrever &gt; Menu &gt; "Mais usadas" (com o texto vazio), cada uma sempre no mesmo canto. As palavras dela vêm primeiro na palavra sugerida.</p>
         <div class="small" id="learnInfo"></div>
         <button type="button" id="resetLearn">Zerar frases e palavras aprendidas</button>
-      </details>
-      <details class="phr"><summary>Editar as frases</summary>
-        <div id="phraseFields"></div>
-        <p class="small">As mudanças valem ao tocar em Fechar.</p>
-      </details>
-      <details class="phr" id="elBox"><summary>Voz mais natural (ElevenLabs)</summary>
+      </section>
+<a class="big link" href="prancha.html" target="_blank" rel="noopener">Prancha de papel para imprimir</a>
+      <p class="small">Tenha sempre uma impressa, para quando o aparelho, a câmera ou a bateria falharem.</p>
+      </div>
+      <div class="page easy" id="tab-voz" role="tabpanel" hidden>
+<fieldset><legend>Voz</legend>
+        <select id="voice"></select>
+      </fieldset>
+<section class="sec" id="elBox"><h3>Voz mais natural (ElevenLabs)</h3>
         <p class="small">Opcional. Com uma chave da ElevenLabs, as frases saem com uma voz mais natural. Precisa de internet; sem chave, sem internet ou sem crédito, o app usa a voz do aparelho sozinho. Frases repetidas não gastam crédito de novo.</p>
         <label class="field">Chave da API da ElevenLabs<input type="password" id="elKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk_..."></label>
         <button type="button" id="elLoad" class="big alt">Buscar vozes</button>
@@ -113,30 +126,31 @@
         <button type="button" id="elTest" class="big alt">Testar a voz da ElevenLabs</button>
         <p class="small" id="elInfo"></p>
         <p class="small">A chave fica guardada só neste aparelho. O texto falado é enviado à ElevenLabs para virar áudio. Para usar uma voz brasileira da Biblioteca de vozes, adicione-a em "Minhas vozes" no site e toque em Buscar vozes de novo.</p>
-      </details>
-      <details class="phr" id="aiBox"><summary>Ajuda da IA na escrita</summary>
+      </section>
+<section class="sec" id="aiBox"><h3>Ajuda da IA na escrita</h3>
         <p class="small">Com a IA, o menu da escrita ganha <b>Sugestões</b>: frases inteiras a partir de poucas letras e da conversa. Precisa de internet e de uma chave da Anthropic (paga por uso: o Haiku custa centavos por dia; o Opus, alguns reais num dia de muito uso). Sem chave ou sem internet, o app continua com as sugestões de palavras.</p>
         <label class="field">Chave da API (começa com sk-ant-)<input type="password" id="aiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-..."></label>
         <label class="field">Modelo<select id="aiModel"></select></label>
         <button type="button" id="aiTest" class="big alt">Testar a IA</button>
         <p class="small" id="aiInfo"></p>
         <p class="small">A chave fica guardada só neste aparelho. O texto digitado e as últimas frases faladas são enviados à Anthropic para gerar as sugestões.</p>
-      </details>
-      <a class="big link" href="prancha.html" target="_blank" rel="noopener">Prancha de papel para imprimir</a>
-      <p class="small">Tenha sempre uma impressa, para quando o aparelho, a câmera ou a bateria falharem.</p>
-    </div>
-
-    <details>
-      <summary>Opções avançadas</summary>
-
-      <fieldset><legend>Como a pessoa escolhe</legend>
+      </section>
+      </div>
+      <div class="page easy" id="tab-avancado" role="tabpanel" hidden>
+<section class="sec" id="precBox"><h3>Precisão do olhar</h3>
+        <div class="small" id="precInfo"></div>
+        <button type="button" id="testBtn2" class="big alt">Testar precisão (20 alvos, 5 por canto)</button>
+        <button type="button" id="copyReport" class="big">Copiar relatório</button>
+        <p class="small" id="copyInfo">O relatório mostra o acerto de cada canto na calibração, no teste e no uso (escolhas corrigidas logo depois contam como erro). Mande para quem cuida do app.</p>
+        <button type="button" id="resetUsage">Zerar contagem de uso</button>
+      </section>
+<fieldset><legend>Como a pessoa escolhe</legend>
         <label class="opt"><input type="radio" name="mode" value="gaze"> Olhar, pela câmera frontal</label>
         <label class="opt"><input type="radio" name="mode" value="scan"> Varredura: os cantos acendem um por vez</label>
         <label class="opt"><input type="radio" name="mode" value="mouse"> Toque ou mouse parado sobre o botão</label>
         <p class="small">Na varredura, escolha com a piscada longa, a tecla de espaço ou um toque em qualquer lugar.</p>
       </fieldset>
-
-      <fieldset><legend>Câmera</legend>
+<fieldset><legend>Câmera</legend>
         <label class="opt"><input type="checkbox" id="blinkSelect"> Na varredura, a piscada longa escolhe</label>
         <label>Piscada longa: <output id="blinkOut"></output>
           <input type="range" id="blinkMs" min="400" max="3000" step="100"></label>
@@ -145,24 +159,17 @@
           <button type="button" id="camBtn">Ligar câmera</button>
         </div>
       </fieldset>
-
-      <fieldset><legend>Tempos exatos</legend>
+<fieldset><legend>Tempos exatos</legend>
         <label>Tempo para escolher olhando: <output id="dwellOut"></output>
           <input type="range" id="dwellMs" min="500" max="5000" step="100"></label>
         <label>Velocidade da varredura: <output id="scanOut"></output>
           <input type="range" id="scanMs" min="700" max="6000" step="100"></label>
       </fieldset>
-
-      <fieldset><legend>Voz</legend>
-        <select id="voice"></select>
-      </fieldset>
-
-
-      <div class="btns"><button type="button" id="resetBtn">Restaurar padrões</button></div>
+<div class="btns"><button type="button" id="resetBtn">Restaurar padrões</button></div>
       <p class="small" id="storeInfo"></p>
-    </details>
-    <p class="small">O vídeo da câmera é processado neste aparelho e nunca é gravado nem enviado.
-      O botão Chamar só toca um som aqui: ele não liga para ninguém.</p>
+<p class="small">Desenhos dos cartões: <a href="https://openmoji.org" target="_blank" rel="noopener">OpenMoji</a>, licença CC BY-SA 4.0.</p>
+      </div>
+    </div>
   </form>
 </div>
 

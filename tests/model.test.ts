@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AppState, DEFAULT_PHRASES, Effect, buttonsFor, initialState, reduce } from '../src/model';
+import { iconSvg, phraseIcon } from '../src/icons';
+import { AppState, CATEGORIES, DEFAULT_PHRASES, Effect, buttonsFor, initialState, reduce } from '../src/model';
 
 function press(state: AppState, corner: number): { state: AppState; effects: Effect[] } {
   const b = buttonsFor(state, DEFAULT_PHRASES)[corner];
@@ -19,7 +20,7 @@ function pressAll(corners: number[], start = initialState()) {
 describe('telas', () => {
   it('toda tela tem quatro botões com rótulo', () => {
     const screens: AppState['screen'][] = [
-      { name: 'home' }, { name: 'extras' }, { name: 'category', cat: 'temperatura' }, { name: 'write' },
+      { name: 'home' }, { name: 'extras' }, { name: 'category', cat: 'temperatura' }, { name: 'hub', hub: 'pedidos' }, { name: 'hub', hub: 'corpo' }, { name: 'write' },
       { name: 'group', group: 2 }, { name: 'trio', group: 2, trio: 2 }, { name: 'menu' }, { name: 'spoken' },
       { name: 'yesno' }, { name: 'call' },
     ];
@@ -41,16 +42,41 @@ describe('telas', () => {
     expect(said([0, 0])).toBe('Oi.');
     expect(said([0, 1])).toBe('Estou bem, e você?');
     expect(said([0, 2])).toBe('Obrigado.');
-    expect(said([1, 0])).toBe('Estou com sede.');
-    expect(said([1, 1])).toBe('Estou com fome.');
-    expect(said([1, 2])).toBe('Preciso ir ao banheiro.');
-    expect(said([2, 0])).toBe('Estou com frio.');
-    expect(said([2, 1])).toBe('Está frio.');
-    expect(said([2, 2])).toBe('Está calor.');
+    // Pedidos e Corpo: assunto, grupo e frase (três escolhas).
+    expect(said([1, 0, 0])).toBe('Estou com sede.');
+    expect(said([1, 0, 1])).toBe('Estou com fome.');
+    expect(said([1, 0, 2])).toBe('Preciso ir ao banheiro.');
+    expect(said([2, 0, 0])).toBe('Estou com dor.');
+    expect(said([2, 1, 0])).toBe('Estou com falta de ar.');
+    expect(said([2, 2, 0])).toBe('Estou com frio.');
+    expect(said([2, 2, 1])).toBe('Está frio.');
+    expect(said([2, 2, 2])).toBe('Está calor.');
   });
 
-  it('frase pronta leva só duas escolhas e volta ao início', () => {
-    const r = pressAll([1, 0]);
+  it('todo grupo de frases é alcançável e Voltar sobe um nível', () => {
+    const seen = new Set<string>();
+    for (const c of [1, 2]) for (const g of [0, 1, 2]) {
+      const s = pressAll([c, g]).state;
+      expect(s.screen.name).toBe('category');
+      if (s.screen.name === 'category') seen.add(s.screen.cat);
+      expect(press(s, 3).state.screen.name).toBe('hub');
+      expect(reduce(s, { type: 'undo' }).state.screen.name).toBe('hub');
+      expect(pressAll([c, g, 3, 3]).state.screen.name).toBe('home');
+    }
+    expect(seen.size + 1).toBe(CATEGORIES.length);
+  });
+
+  it('todo cartão de frase pronta tem o seu desenho', () => {
+    for (const cat of CATEGORIES) for (const p of DEFAULT_PHRASES[cat]) {
+      expect(iconSvg(phraseIcon(p))).toContain('<svg');
+      expect(phraseIcon(p)).not.toBe('falar');
+    }
+    expect(phraseIcon('Simpatizo com você')).toBe('falar');
+    expect(phraseIcon('Chame meu irmão')).toBe('ajuda');
+  });
+
+  it('frase pronta fala e volta ao início', () => {
+    const r = pressAll([1, 0, 0]);
     expect(r.state.lastSpoken).toBe('Estou com sede.');
     expect(r.state.screen.name).toBe('home');
   });

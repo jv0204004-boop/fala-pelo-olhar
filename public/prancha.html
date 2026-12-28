@@ -72,14 +72,17 @@ ol{margin:6px 0 10px;padding-left:22px;font-size:16px}
   let phrases = {
     conversa: ['Oi.', 'Estou bem, e você?', 'Obrigado.'],
     necessidades: ['Estou com sede.', 'Estou com fome.', 'Preciso ir ao banheiro.'],
+    higiene: ['Quero tomar banho.', 'Quero escovar os dentes.', 'Limpe minha boca.'],
+    casa: ['Ligue a TV.', 'Troque de canal.', 'Quero dormir.'],
+    dor: ['Estou com dor.', 'Quero mudar de posição.', 'Estou com coceira.'],
+    respirar: ['Estou com falta de ar.', 'Preciso aspirar a traqueo.', 'Estou com pigarro.'],
     temperatura: ['Estou com frio.', 'Está frio.', 'Está calor.'],
   };
   try {
     const saved = JSON.parse(localStorage.getItem('olhar.ajustes.v1') || '{}').phrases;
     if (saved) for (const k of Object.keys(phrases)) if (Array.isArray(saved[k])) phrases[k] = saved[k].map(String);
   } catch (e) {}
-  const all = [...phrases.conversa, ...phrases.necessidades, ...phrases.temperatura,
-    'Quero mudar de posição.', 'Estou com dor.', 'Chame alguém, por favor.'];
+  const all = [...Object.values(phrases).flat(), 'Chame alguém, por favor.'];
   const ul = document.getElementById('phrases');
   for (const p of all) { const li = document.createElement('li'); li.textContent = p; ul.append(li); }
 }

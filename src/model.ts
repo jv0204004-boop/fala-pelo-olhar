@@ -1,25 +1,47 @@
 // Modelo das telas: puro, sem DOM. Cada tela tem exatamente quatro cantos.
 import { complete, lastToken, plain, suggest, suggestMany } from './words';
 import { Learned, emptyLearned, learn, learnedPhrases, learnedWord } from './learn';
+import { phraseIcon } from './icons';
 
 // Ordem dos cantos: 0 = superior esquerdo, 1 = superior direito,
 // 2 = inferior esquerdo, 3 = inferior direito.
 
-export type CategoryId = 'conversa' | 'necessidades' | 'temperatura';
+export type CategoryId = 'conversa' | 'necessidades' | 'temperatura' | 'higiene' | 'casa' | 'dor' | 'respirar';
+/** Assunto da tela inicial que abre três grupos de frases. */
+export type HubId = 'pedidos' | 'corpo';
 
 export type Phrases = Record<CategoryId, [string, string, string]>;
 
 export const CATEGORY_LABELS: Record<CategoryId, string> = {
   conversa: 'Conversa',
-  necessidades: 'Pedidos',
+  necessidades: 'Comer e banheiro',
+  higiene: 'Higiene',
+  casa: 'TV e quarto',
+  dor: 'Dor e posição',
+  respirar: 'Respirar',
   temperatura: 'Frio e calor',
 };
 
-export const CATEGORIES: CategoryId[] = ['conversa', 'necessidades', 'temperatura'];
+export const HUBS: Record<HubId, { label: string; icon: string; cats: [CategoryId, CategoryId, CategoryId] }> = {
+  pedidos: { label: 'Pedidos', icon: 'comida', cats: ['necessidades', 'higiene', 'casa'] },
+  corpo: { label: 'Corpo', icon: 'dor', cats: ['dor', 'respirar', 'temperatura'] },
+};
+
+/** Assunto a que o grupo pertence (null: abre direto da tela inicial). */
+export const hubOf = (cat: CategoryId): HubId | null =>
+  (Object.keys(HUBS) as HubId[]).find((h) => HUBS[h].cats.includes(cat)) ?? null;
+
+export const CATEGORIES: CategoryId[] = ['conversa', 'necessidades', 'higiene', 'casa', 'dor', 'respirar', 'temperatura'];
+/** Só estes entram no modo esquerda e direita, para a lista caber em quatro olhadas. */
+export const QUICK_CATEGORIES: CategoryId[] = ['conversa', 'necessidades', 'temperatura'];
 
 export const DEFAULT_PHRASES: Phrases = {
   conversa: ['Oi.', 'Estou bem, e você?', 'Obrigado.'],
   necessidades: ['Estou com sede.', 'Estou com fome.', 'Preciso ir ao banheiro.'],
+  higiene: ['Quero tomar banho.', 'Quero escovar os dentes.', 'Limpe minha boca.'],
+  casa: ['Ligue a TV.', 'Troque de canal.', 'Quero dormir.'],
+  dor: ['Estou com dor.', 'Quero mudar de posição.', 'Estou com coceira.'],
+  respirar: ['Estou com falta de ar.', 'Preciso aspirar a traqueo.', 'Estou com pigarro.'],
   temperatura: ['Estou com frio.', 'Está frio.', 'Está calor.'],
 };
 
@@ -42,6 +64,7 @@ const spaced = (letters: string) => [...letters].join(' ');
 export type Screen =
   | { name: 'home' }
   | { name: 'extras' }
+  | { name: 'hub'; hub: HubId }
   | { name: 'category'; cat: CategoryId }
   | { name: 'write' }
   | { name: 'group'; group: number }
@@ -97,7 +120,13 @@ export interface Button {
   label: string;
   action: Action;
   /** Estilo visual opcional. */
-  kind?: 'back' | 'alert' | 'answer';
+  kind?: 'back' | 'alert' | 'answer' | 'no' | HubId;
+  /** Desenho do cartão (ver icons.ts). */
+  icon?: string;
+  /** Frase pronta: cartão amarelo com desenho. */
+  phrase?: boolean;
+  /** Grupo de frases: miniaturas dos cartões que ele abre. */
+  preview?: string[];
 }
 
 export type Effect =
@@ -136,7 +165,7 @@ function menuWord(state: AppState): string | null {
 /** No menu com o texto vazio: "Mais usadas", se ela já tiver. */
 const usualButton = (state: AppState): Button | null =>
   !state.text.trim() && state.learned.slots.some(Boolean)
-    ? { label: 'Mais usadas', action: go({ name: 'usual' }), kind: 'answer' }
+    ? { label: 'Mais usadas', action: go({ name: 'usual' }), kind: 'answer', icon: 'estrela' }
     : null;
 
 const remember = (history: string[], text: string): string[] => [...history, text].slice(-8);
@@ -162,7 +191,7 @@ export function suggestionsFor(state: AppState): (string | null)[] {
 }
 
 const go = (screen: Screen): Action => ({ type: 'go', screen });
-const back = (screen: Screen): Button => ({ label: 'Voltar', action: go(screen), kind: 'back' });
+const back = (screen: Screen): Button => ({ label: 'Voltar', action: go(screen), kind: 'back', icon: 'voltar' });
 
 export function groupLabel(group: number): string {
   return LETTER_GROUPS[group].join(' ');
@@ -173,22 +202,31 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
   const s = state.screen;
   switch (s.name) {
     case 'home':
-      // As frases prontas ficam direto na tela inicial: uma escolha abre o grupo, outra fala.
+      // Conversa abre as frases; Pedidos e Corpo abrem três grupos de frases cada um.
       return [
-        ...CATEGORIES.map((cat) => ({ label: CATEGORY_LABELS[cat], action: go({ name: 'category', cat }) })),
-        { label: 'Mais', action: go({ name: 'extras' }), kind: 'back' },
+        { label: CATEGORY_LABELS.conversa, action: go({ name: 'category', cat: 'conversa' }), icon: 'falar' },
+        ...(Object.keys(HUBS) as HubId[]).map((hub) => ({ label: HUBS[hub].label, action: go({ name: 'hub', hub }), kind: hub, icon: HUBS[hub].icon })),
+        { label: 'Mais', action: go({ name: 'extras' }), kind: 'back', icon: 'mais' },
+      ] as [Button, Button, Button, Button];
+    case 'hub':
+      // Cada grupo mostra em miniatura as três frases que abre: dá para achar antes de escolher.
+      return [
+        ...HUBS[s.hub].cats.map((cat) => ({
+          label: CATEGORY_LABELS[cat], action: go({ name: 'category', cat }), kind: s.hub, preview: phrases[cat].map(phraseIcon),
+        })),
+        back({ name: 'home' }),
       ] as [Button, Button, Button, Button];
     case 'extras':
       return [
-        { label: 'Sim ou não', action: go({ name: 'yesno' }) },
-        { label: 'Escrever', action: go({ name: 'write' }) },
-        { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
+        { label: 'Sim ou não', action: go({ name: 'yesno' }), kind: 'answer', icon: 'sim' },
+        { label: 'Escrever', action: go({ name: 'write' }), icon: 'teclado' },
+        { label: 'Chamar', action: { type: 'call' }, kind: 'alert', icon: 'sino' },
         back({ name: 'home' }),
       ];
     case 'category':
       return [
-        ...phrases[s.cat].map((text) => ({ label: text, action: { type: 'say', text, then: { name: 'home' } } as Action, kind: 'answer' as const })),
-        back({ name: 'home' }),
+        ...phrases[s.cat].map((text) => ({ label: text, action: { type: 'say', text, then: { name: 'home' } } as Action, kind: 'answer' as const, icon: phraseIcon(text), phrase: true })),
+        back(hubOf(s.cat) ? { name: 'hub', hub: hubOf(s.cat)! } : { name: 'home' }),
       ] as [Button, Button, Button, Button];
     case 'write':
       if (state.freq) {
@@ -200,12 +238,12 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
           { label: 'Outras letras', action: go({ name: 'others' }), kind: 'back' },
           word
             ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
-            : { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+            : { label: 'Menu', action: go({ name: 'menu' }), kind: 'back', icon: 'menu' },
         ];
       }
       return [
         ...LETTER_GROUPS.map((_, group) => ({ label: groupLabel(group), action: go({ name: 'group', group }) })),
-        { label: 'Menu', action: go({ name: 'menu' }), kind: 'back' },
+        { label: 'Menu', action: go({ name: 'menu' }), kind: 'back', icon: 'menu' },
       ] as [Button, Button, Button, Button];
     case 'group':
       return [
@@ -224,10 +262,10 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
       // Sem nada escrito: daqui se sai da escrita (Início) ou se abre as frases que ela mais escreve.
       if (!state.text.trim()) {
         return [
-          usualButton(state) ?? { label: 'Sim ou não', action: go({ name: 'yesno' }) },
-          { label: 'Início', action: go({ name: 'home' }), kind: 'back' },
-          { label: 'Chamar', action: { type: 'call' }, kind: 'alert' },
-          { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
+          usualButton(state) ?? { label: 'Sim ou não', action: go({ name: 'yesno' }), kind: 'answer', icon: 'sim' },
+          { label: 'Início', action: go({ name: 'home' }), kind: 'back', icon: 'inicio' },
+          { label: 'Chamar', action: { type: 'call' }, kind: 'alert', icon: 'sino' },
+          { label: 'Letras', action: go({ name: 'write' }), kind: 'back', icon: 'teclado' },
         ];
       }
       // A palavra sugerida ocupa o lugar do Espaço: escolher completa a palavra e já põe o espaço.
@@ -235,13 +273,13 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
       const word = menuWord(state);
       return [
         state.ai
-          ? { label: 'Sugestões', action: go({ name: 'suggest' }), kind: 'answer' }
+          ? { label: 'Sugestões', action: go({ name: 'suggest' }), kind: 'answer', icon: 'ideia' }
           : word
-          ? { label: word, action: { type: 'complete', word }, kind: 'answer' }
-          : { label: 'Espaço', action: { type: 'space' } },
-        { label: 'Apagar', action: { type: 'erase' } },
-        { label: 'Falar', action: { type: 'speakText' }, kind: 'answer' },
-        { label: 'Letras', action: go({ name: 'write' }), kind: 'back' },
+          ? { label: word, action: { type: 'complete', word }, kind: 'answer', icon: 'ideia' }
+          : { label: 'Espaço', action: { type: 'space' }, icon: 'espaco' },
+        { label: 'Apagar', action: { type: 'erase' }, icon: 'apagar' },
+        { label: 'Falar', action: { type: 'speakText' }, kind: 'answer', icon: 'voz' },
+        { label: 'Letras', action: go({ name: 'write' }), kind: 'back', icon: 'teclado' },
       ];
     }
     case 'keys': {
@@ -257,7 +295,7 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
     case 'rare':
       return [
         ...FREQ_RARE.map((g) => ({ label: spaced(g), action: go({ name: 'keys', letters: g }) })),
-        { label: 'Menu', action: go({ name: 'menu' }) },
+        { label: 'Menu', action: go({ name: 'menu' }), icon: 'menu' },
         back({ name: 'write' }),
       ] as [Button, Button, Button, Button];
     case 'suggest': {
@@ -268,32 +306,32 @@ export function buttonsFor(state: AppState, phrases: Phrases): [Button, Button, 
           : t
             ? { label: t, action: { type: 'useSuggestion', text: t }, kind: 'answer' }
             : { label: '', action: { type: 'noop' } };
-      return [item(a), item(b), { label: 'Espaço', action: { type: 'space' } }, back({ name: 'menu' })];
+      return [item(a), item(b), { label: 'Espaço', action: { type: 'space' }, icon: 'espaco' }, back({ name: 'menu' })];
     }
     case 'spoken':
       return [
-        { label: 'Falar de novo', action: { type: 'speakText' }, kind: 'answer' },
-        { label: 'Apagar tudo', action: { type: 'clear' } },
-        { label: 'Início', action: go({ name: 'home' }) },
-        { label: 'Continuar', action: go({ name: 'write' }), kind: 'back' },
+        { label: 'Falar de novo', action: { type: 'speakText' }, kind: 'answer', icon: 'voz' },
+        { label: 'Apagar tudo', action: { type: 'clear' }, icon: 'lixo' },
+        { label: 'Início', action: go({ name: 'home' }), icon: 'inicio' },
+        { label: 'Continuar', action: go({ name: 'write' }), kind: 'back', icon: 'teclado' },
       ];
     case 'usual': {
       // Cada frase fica sempre no mesmo canto (ver updateSlots).
       const item = (t: string | undefined): Button =>
-        t ? { label: t.charAt(0) + t.slice(1).toLowerCase(), action: { type: 'say', text: t.charAt(0) + t.slice(1).toLowerCase(), then: { name: 'home' } }, kind: 'answer' }
+        t ? { label: t.charAt(0) + t.slice(1).toLowerCase(), action: { type: 'say', text: t.charAt(0) + t.slice(1).toLowerCase(), then: { name: 'home' } }, kind: 'answer', icon: phraseIcon(t), phrase: true }
           : { label: '', action: { type: 'noop' } };
       const sl = state.learned.slots;
       return [item(sl[0]), item(sl[1]), item(sl[2]), back({ name: 'menu' })];
     }
     case 'yesno':
       return [
-        { label: 'Sim', action: { type: 'say', text: 'Sim' }, kind: 'answer' },
-        { label: 'Não', action: { type: 'say', text: 'Não' }, kind: 'answer' },
-        { label: 'Não sei', action: { type: 'say', text: 'Não sei' }, kind: 'answer' },
+        { label: 'Sim', action: { type: 'say', text: 'Sim' }, kind: 'answer', icon: 'sim' },
+        { label: 'Não', action: { type: 'say', text: 'Não' }, kind: 'no', icon: 'nao' },
+        { label: 'Não sei', action: { type: 'say', text: 'Não sei' }, icon: 'naosei' },
         back({ name: 'extras' }),
       ];
     case 'call': {
-      const stop: Button = { label: 'Parar', action: { type: 'stopCall' }, kind: 'alert' };
+      const stop: Button = { label: 'Parar', action: { type: 'stopCall' }, kind: 'alert', icon: 'parar' };
       return [stop, stop, stop, stop];
     }
   }
@@ -373,7 +411,11 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
       return to({ name: 'extras' });
     case 'call':
       return reduce(state, { type: 'stopCall' });
-    case 'category':
+    case 'category': {
+      const hub = hubOf(s.cat);
+      return to(hub ? { name: 'hub', hub } : { name: 'home' });
+    }
+    case 'hub':
     case 'extras':
     case 'home':
       return to({ name: 'home' });
@@ -383,6 +425,7 @@ function undo(state: AppState): { state: AppState; effects: Effect[] } {
 export const SCREEN_TITLES: Record<Screen['name'], string> = {
   home: 'Início',
   extras: 'Mais',
+  hub: 'Frases',
   category: 'Frases',
   write: 'Escrever',
   group: 'Escrever',

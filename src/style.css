@@ -1,12 +1,12 @@
 /*
 VOICE: calma e clínica; nada distrai de quatro escolhas.
-IDEA: prancha de comunicação de papel com quatro cartões, vista de longe.
+IDEA: prancha de comunicação com quatro cartões e desenhos, vista de longe.
 PICTURE: a própria prancha ocupa a tela inteira.
 COLOUR and TYPE: identidade 'janela calma': Noite, Céu, Sálvia, Coral, Ardósia; Luz só no foco; Atkinson Hyperlegible.
 LAYOUT: grade 2x2 sem rolagem; painel de descanso no meio; serve em retrato e paisagem.
 */
 @import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap');
-:root{--bg:#0E1A2B;--card:#2457D6;--back:#3B4A5E;--alert:#C7372C;--answer:#0E7A5A;--focus:#FFC83D;--ink:#fff;--panel:#08111D;--mist:#C9D4E3;
+:root{--bg:#0E1A2B;--card:#2457D6;--back:#3B4A5E;--alert:#C7372C;--answer:#0E7A5A;--focus:#FFC83D;--ink:#fff;--panel:#08111D;--mist:#C9D4E3;--phrase:#FFD21F;--corpo:#7A3EB1;--fc:var(--focus);--ff:rgba(255,200,61,.42);--ffr:rgba(255,200,61,.6);
   --gap:clamp(6px,1.6vmin,14px);color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
@@ -15,7 +15,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hi
 #board{position:relative;height:100%;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:var(--gap)}
 .corner{position:relative;overflow:hidden;border:0;border-radius:clamp(14px,3vmin,28px);background:var(--card);color:var(--ink);
   font-family:inherit;font-weight:700;font-size:clamp(26px,7.5vmin,72px);line-height:1.1;padding:4%;display:flex;cursor:pointer;
-  outline:0 solid var(--focus);outline-offset:-2px;transition:outline-width .12s}
+  outline:0 solid var(--fc);outline-offset:-2px;transition:outline-width .12s}
 .corner span{position:relative;z-index:1;text-wrap:balance;overflow-wrap:break-word;hyphens:auto}
 /* Rótulos ficam longe do centro, para o painel de descanso não cobrir. */
 .corner[data-i="0"]{align-items:flex-start;justify-content:flex-start;text-align:left}
@@ -26,12 +26,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hi
 .corner[data-i="3"]{align-items:center;justify-content:flex-end;text-align:right}
 .corner.letters{font-size:clamp(40px,13vmin,150px);letter-spacing:.08em}
 .corner.letter{font-size:clamp(64px,22vmin,240px)}
-.corner.phrase{font-size:clamp(24px,6.6vmin,60px)}
 .corner.back{background:var(--back)}
 .corner.alert{background:var(--alert)}
 .corner.answer{background:var(--answer)}
 .corner.focus{outline-width:clamp(6px,1.4vmin,12px)}
-.fill{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p,0)*100%);background:rgba(255,200,61,.42);pointer-events:none}
+.fill{position:absolute;left:0;right:0;bottom:0;height:calc(var(--p,0)*100%);background:var(--ff);pointer-events:none}
 .corner.picked{animation:pick .35s}
 @keyframes pick{from{filter:brightness(1.8)}to{filter:none}}
 #center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(52%,560px);min-height:22%;max-height:40%;
@@ -159,7 +158,7 @@ body.duo #status{font-size:12px}
   #status{font-size:12px;line-height:1.25}
   #eye{width:40px;height:30px}
 }
-.corner.ready .fill{background:rgba(255,200,61,.6)} .corner.focus.ready{outline-width:clamp(10px,2.2vmin,18px)}
+.corner.ready .fill{background:var(--ffr)} .corner.focus.ready{outline-width:clamp(10px,2.2vmin,18px)}
 .corner.letters span{hyphens:none;overflow-wrap:normal;word-spacing:.15em} #gear{flex-shrink:0} #title{min-width:0}
 label.field{display:block;margin:10px 0;font-size:15px}
 /* Recentrar: um ponto no meio da área de descanso para ela olhar por um instante. */
@@ -167,3 +166,66 @@ label.field{display:block;margin:10px 0;font-size:15px}
 #center.anchor::after{content:'';position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;
   background:var(--focus);box-shadow:0 0 0 8px rgba(255,200,61,.25);animation:pulse .8s ease-in-out infinite alternate}
 body.nocursor, body.nocursor *{cursor:none !important}
+
+/* ---------- Cartões com desenho ---------- */
+#center{width:min(40%,560px)}
+.pic{display:none}
+.corner.pedidos{background:var(--answer)}
+.corner.corpo{background:var(--corpo)}
+.corner.no{background:var(--alert)}
+/* O conteúdo fica no meio da parte livre do cartão (fora do painel central),
+   que é também onde a calibração põe os pontos amarelos. */
+.corner.pictured{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:1.6vmin;padding:1.6vmin;
+  font-size:clamp(22px,5.4vmin,60px)}
+.corner.pictured[data-i="0"],.corner.pictured[data-i="2"]{padding-right:calc(min(20%,280px) + 1.6vmin)}
+.corner.pictured[data-i="1"],.corner.pictured[data-i="3"]{padding-left:calc(min(20%,280px) + 1.6vmin)}
+@supports (width:1cqw){
+  #board{container-type:size}
+  .corner.pictured[data-i="0"],.corner.pictured[data-i="2"]{padding-right:calc(min(20cqw,280px) + 1cqw)}
+  .corner.pictured[data-i="1"],.corner.pictured[data-i="3"]{padding-left:calc(min(20cqw,280px) + 1cqw)}
+}
+.pictured .pic{position:relative;z-index:1;display:flex;gap:1.2vmin;flex:none;pointer-events:none}
+.pic i{display:grid;place-items:center;font-style:normal}
+.pic svg{display:block;width:100%;height:100%}
+.pic .sign{width:clamp(56px,18vmin,200px);height:clamp(56px,18vmin,200px);color:#fff}
+.pic .picto{width:clamp(72px,23vmin,260px);height:clamp(72px,23vmin,260px);padding:1.4vmin;background:#fff;border-radius:clamp(12px,2.6vmin,26px)}
+/* Miniaturas: os mesmos cartões amarelos que o grupo abre. */
+.pic.many .picto{width:min(13.5vmin,8.2vw,150px);height:min(13.5vmin,8.2vw,150px);padding:.8vmin;border:clamp(3px,.8vmin,8px) solid var(--phrase);border-radius:clamp(8px,1.8vmin,18px)}
+/* Frase pronta: preto no amarelo, o maior contraste. O foco troca de cor para aparecer. */
+.corner.phrase{background:var(--phrase);color:#0B1220;--fc:#fff;--ff:rgba(255,106,0,.55);--ffr:rgba(255,106,0,.8)}
+.corner.phrase.focus{box-shadow:inset 0 0 0 clamp(5px,1.1vmin,10px) #0B1220}
+.corner.sentence{font-size:clamp(24px,6.2vmin,60px)}
+/* Escrita: o texto aparece num campo branco, separado das letras. */
+#center.writing #text{background:#fff;color:#0B1220;border-radius:10px;padding:.12em .35em;min-height:1.4em}
+#center.writing #text.typing::after{color:#2457D6}
+/* Tela em pé: o painel fica entre as linhas, então o cartão usa a largura toda. */
+@media (orientation:portrait){
+  #center{width:min(86%,560px)}
+  .corner.pictured[data-i]{padding:1.6vmin}
+  .corner.pictured[data-i="0"],.corner.pictured[data-i="1"]{justify-content:flex-start;padding-top:5vmin}
+  .corner.pictured[data-i="2"],.corner.pictured[data-i="3"]{justify-content:flex-end;padding-bottom:5vmin}
+  .pic.many .picto{width:12vmin;height:12vmin}
+}
+
+/* ---------- Ajustes em abas ---------- */
+#setForm{display:grid;grid-template:auto minmax(0,1fr)/200px minmax(0,1fr);gap:0 20px;max-width:980px;height:calc(100dvh - 32px);padding:0;overflow:hidden}
+#setForm .head{grid-column:1/-1;position:static;background:var(--card);color:#fff;padding:12px 20px}
+#setForm .head .primary{background:#fff;color:#0B1220}
+#setTabs{display:flex;flex-direction:column;gap:8px;padding:16px 0 16px 16px;overflow:auto}
+#setTabs button{font:inherit;font-weight:700;text-align:left;min-height:60px;padding:0 16px;border:0;border-radius:12px;background:var(--bg);color:#fff;cursor:pointer}
+#setTabs button[aria-selected=true]{background:var(--phrase);color:#0B1220}
+#setBody{overflow:auto;padding:16px 20px 20px 0}
+.page[hidden]{display:none}
+.page.easy{margin:0}
+.sec{border:1px solid #cbd5e1;border-radius:14px;padding:12px 16px;margin:6px 0}
+.sec h3{margin:0 0 6px;font-size:20px}
+.page fieldset{margin:6px 0}
+.page p.small{margin:4px 0 10px}
+.sec .big{margin:4px 0}
+.sec button:not(.big){font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid #94a3b8;background:#e2e8f0;color:#0f172a;cursor:pointer}
+@media (max-width:760px){
+  #setForm{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:0}
+  #setTabs{flex-direction:row;padding:10px 12px}
+  #setTabs button{min-height:48px;flex:none}
+  #setBody{padding:6px 14px 16px}
+}
