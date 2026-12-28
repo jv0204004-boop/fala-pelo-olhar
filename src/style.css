@@ -229,3 +229,7 @@ body.nocursor, body.nocursor *{cursor:none !important}
   #setTabs button{min-height:48px;flex:none}
   #setBody{padding:6px 14px 16px}
 }
+
+/* Troca webcam/Tobii na tela de início */
+.alt2{font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:0 16px;margin-top:10px;border-radius:12px;border:2px solid var(--mist);background:transparent;color:var(--mist);cursor:pointer}
+[hidden]{display:none !important}

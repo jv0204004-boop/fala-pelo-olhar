@@ -40,9 +40,22 @@ ou ficar 20 segundos sem escolher, volta para a lista completa. Funciona melhor 
 | --- | --- |
 | Toque ou mouse | Parar o mouse sobre o botão por 1,5 s, ou tocar no botão. |
 | Varredura | Os cantos acendem um por vez. Escolhe com a tecla de espaço, um toque em qualquer lugar ou uma piscada longa. |
+| Tobii | O Tobii move o cursor do Windows com o olhar; o app segue o cursor. Olhar fixo por 1,5 s escolhe. |
 | Olhar | A câmera frontal lê para qual canto a pessoa olha. Olhar fixo por 1,5 s escolhe; a piscada longa também. |
 
 Os tempos, a voz, as frases e o modo ficam em **Ajustes**, no painel do centro (só por toque ou clique do cuidador).
+
+## Como usar com um Tobii no Windows
+
+1. No programa da Tobii, abra **Gaze Interaction Settings > Windows Control** e escolha **Mouse Emulation**.
+   Ligue o Windows Control e confira se o cursor segue o olhar. A calibração é a da Tobii.
+2. Abra o app no Chrome ou no Edge, clique em **Usar com o Tobii** e em **Começar**. A escolha fica guardada.
+3. Para abrir os Ajustes nesse modo, segure o botão por 1 segundo ou aperte A (assim o auto clique do Tobii
+   não abre os Ajustes quando a pessoa descansa o olhar no centro).
+
+O app não usa nenhum SDK da Tobii: só lê a posição do cursor, como com um mouse comum. Serve para qualquer
+rastreador que mova o cursor. Se o olhar se perde e o cursor fica parado sobre um botão, o app pode fazer
+no máximo uma escolha sem querer; depois espera o cursor voltar ao centro.
 
 ## Como usar o olhar no celular
 

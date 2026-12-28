@@ -3,8 +3,11 @@ import { FEATURE_DIM, FEATURE_VERSION, type Model } from './gaze';
 import type { AiModel } from './ai';
 import type { ElevenModel } from './eleven';
 
-/** toque: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera. */
-export type InputMode = 'mouse' | 'scan' | 'gaze';
+/**
+ * mouse: mouse parado ou toque direto; scan: varredura; gaze: olhar pela câmera;
+ * tobii: olhar lido por um rastreador Tobii, que move o cursor do Windows (Mouse Emulation).
+ */
+export type InputMode = 'mouse' | 'scan' | 'gaze' | 'tobii';
 /** quad: quatro cantos; duo: só esquerda e direita. */
 export type Layout = 'quad' | 'duo';
 /** Como confirmar no modo olhar: dwell = olhar parado enche o botão; blink = piscada firme. */
@@ -94,7 +97,7 @@ export function normalize(raw: unknown): Settings {
     voiceURI: typeof r.voiceURI === 'string' ? r.voiceURI : '',
     dwellMs: clamp(r.dwellMs, LIMITS.dwellMs.min, LIMITS.dwellMs.max, DEFAULT_SETTINGS.dwellMs),
     scanMs: clamp(r.scanMs, LIMITS.scanMs.min, LIMITS.scanMs.max, DEFAULT_SETTINGS.scanMs),
-    inputMode: r.inputMode === 'scan' || r.inputMode === 'mouse' ? r.inputMode : 'gaze',
+    inputMode: r.inputMode === 'scan' || r.inputMode === 'mouse' || r.inputMode === 'tobii' ? r.inputMode : 'gaze',
     layout: r.layout === 'duo' ? 'duo' : 'quad',
     confirm: r.confirm === 'dwell' ? 'dwell' : 'blink',
     blinkFirm: r.blinkFirm === true,

@@ -40,6 +40,7 @@
     <p class="tag">Quatro escolhas. Um olhar.</p>
     <p class="warn">Protótipo para testes acompanhados. Não substitui outro meio de pedir ajuda.</p>
     <button id="startBtn" class="primary" type="button">Começar</button>
+    <button id="readerBtn" class="alt2" type="button">Usar com o Tobii</button>
     <p class="small" id="a2hs"></p>
     <p class="small" id="startTip">O cuidador apoia o celular na frente do rosto e toca em Começar. Na primeira vez, o app calibra o olhar sozinho.</p>
     <p class="warn" id="startErr" role="alert"></p>
@@ -58,37 +59,53 @@
     </div>
     <div id="setBody">
       <div class="page easy" id="tab-basico" role="tabpanel">
+<fieldset class="speed two" id="readerBox"><legend>Quem lê o olhar</legend>
+        <label><input type="radio" name="reader" value="gaze"><span>Webcam</span></label>
+        <label><input type="radio" name="reader" value="tobii"><span>Tobii</span></label>
+      </fieldset>
+      <div id="tobiiHelp" hidden>
+        <p class="small">O Tobii move o cursor do Windows com o olhar e o app segue o cursor. A webcam fica desligada. No programa da Tobii: Gaze Interaction Settings &gt; Windows Control &gt; Mouse Emulation. A calibração também é feita lá, em Básico &gt; Calibrar.</p>
+        <p class="small">Pause o Tobii antes de mexer nestes ajustes, para o cursor não sair do lugar. Para abrir os Ajustes neste modo, segure o botão Ajustes por 1 segundo ou aperte a tecla A.</p>
+      </div>
+      <div class="camOnly">
 <button type="button" id="calBtn" class="big">Calibrar o olhar</button>
       <p class="small" id="calTip">Faça com o celular já firme no suporte (não na mão), de frente para o rosto, a uns 30 a 40 cm, com luz vindo de frente. A pessoa só precisa olhar para o ponto amarelo. Depois, o app continua se ajustando sozinho com as escolhas que ela não corrigir.</p>
       <button type="button" id="anchorBtn" class="big alt">Recentrar o olhar (1 segundo)</button>
       <p class="small">Use quando a pessoa mudou de posição: ela olha 1 segundo para o ponto no centro. O app também faz isso sozinho ao começar e quando o rosto volta. No teclado: tecla R.</p>
+      </div>
       <button type="button" id="testVoice" class="big alt">Testar a voz</button>
       <p class="small" id="voiceInfo"></p>
+<div class="camOnly">
 <fieldset class="speed two"><legend>Óculos</legend>
         <label><input type="radio" name="glasses" value="sem"><span>Sem óculos</span></label>
         <label><input type="radio" name="glasses" value="com"><span>Com óculos</span></label>
       </fieldset>
       <p class="small">Cada um tem a sua calibração. Ao trocar, o app usa a calibração certa ou calibra na hora.</p>
-<p class="small" id="camInfo"></p>
+      </div>
+<p class="small camOnly" id="camInfo"></p>
 <p class="small">O vídeo da câmera é processado neste aparelho e nunca é gravado nem enviado.
       O botão Chamar só toca um som aqui: ele não liga para ninguém.</p>
       </div>
       <div class="page easy" id="tab-escolha" role="tabpanel" hidden>
+<div class="camOnly">
 <fieldset class="speed two"><legend>Para escolher</legend>
         <label><input type="radio" name="confirm" value="blink"><span>Olhar e piscar</span></label>
         <label><input type="radio" name="confirm" value="dwell"><span>Só olhar</span></label>
       </fieldset>
       <p class="small">Olhar e piscar: olhando, a opção acende e enche; cheia, uma piscada normal escolhe. Duas piscadas seguidas apagam a última letra ou voltam. Piscar lendo ou olhando o centro não escolhe nada. Só olhar: a opção enche e é escolhida sozinha.</p>
+      </div>
 <fieldset class="speed"><legend>Tempo para escolher olhando</legend>
         <label><input type="radio" name="speed" value="2500"><span>Devagar</span></label>
         <label><input type="radio" name="speed" value="1500"><span>Normal</span></label>
         <label><input type="radio" name="speed" value="1000"><span>Rápido</span></label>
       </fieldset>
+<div class="camOnly">
 <fieldset class="speed two"><legend>Piscada</legend>
         <label><input type="radio" name="blinkFirm" value="normal"><span>Normal</span></label>
         <label><input type="radio" name="blinkFirm" value="firme"><span>Firme</span></label>
       </fieldset>
       <p class="small">Use Firme só se o app estiver escolhendo sem querer: aí é preciso fechar os olhos por meio segundo.</p>
+      </div>
 <fieldset class="speed two"><legend>Tela</legend>
         <label><input type="radio" name="layout" value="quad"><span>Quatro cantos</span></label>
         <label><input type="radio" name="layout" value="duo"><span>Esquerda e direita</span></label>
@@ -146,6 +163,7 @@
       </section>
 <fieldset><legend>Como a pessoa escolhe</legend>
         <label class="opt"><input type="radio" name="mode" value="gaze"> Olhar, pela câmera frontal</label>
+        <label class="opt"><input type="radio" name="mode" value="tobii"> Olhar, pelo Tobii (Mouse Emulation no Windows)</label>
         <label class="opt"><input type="radio" name="mode" value="scan"> Varredura: os cantos acendem um por vez</label>
         <label class="opt"><input type="radio" name="mode" value="mouse"> Toque ou mouse parado sobre o botão</label>
         <p class="small">Na varredura, escolha com a piscada longa, a tecla de espaço ou um toque em qualquer lugar.</p>

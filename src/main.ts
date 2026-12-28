@@ -1,7 +1,7 @@
 import './style.css';
 import { AppState, Button, CATEGORIES, CATEGORY_LABELS, Effect, HUBS, SCREEN_TITLES, buttonsFor, initialState, reduce } from './model';
 import { iconSvg, isPicto } from './icons';
-import { DwellTimer } from './dwell';
+import { DwellTimer, SteadyTarget } from './dwell';
 import { deviceName, isMobile } from './device';
 import { DuoPicker, duoItems, sideOf } from './duo';
 import { emptyLearned, learnedLines, loadLearned, saveLearned } from './learn';
@@ -240,11 +240,15 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   // ---------- Entrada: mouse e toque ----------
   const dwell = new DwellTimer(settings.dwellMs);
   let hover: number | null = null;
+  const steady = new SteadyTarget();
   corners.forEach((el, i) => {
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') hover = i; });
     el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && hover === i) hover = null; });
     el.addEventListener('click', (e) => {
       e.preventDefault();
+      // O Tobii também pode clicar sozinho (auto clique ou piscada). Se o app já escolheu com
+      // esta mesma olhada, o clique dele não pode escolher de novo na tela seguinte.
+      if (settings.inputMode === 'tobii' && dwell.waiting) return;
       // Toque ou clique do cuidador sempre escolhe na hora, exceto na varredura.
       if (settings.inputMode !== 'scan') choose(i);
     });
@@ -608,7 +612,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   // ---------- Laço principal: tempo de permanência ----------
   function tick(now: number): void {
     if (started && !isOverlayOpen() && settings.inputMode !== 'scan') {
-      const target = settings.inputMode === 'gaze' ? gazeTarget : hover;
+      const target = settings.inputMode === 'gaze' ? gazeTarget : settings.inputMode === 'tobii' ? steady.update(hover, now) : hover;
       if (blinkMode()) {
         // Modo piscada: o olhar só acende. Com os olhos fechados, fica aceso o que estava antes.
         if (target !== armTarget) { armTarget = target; armSince = now; }
@@ -624,7 +628,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
         const u = dwell.update(target, now);
         setFocus(u.focus, u.progress);
         // Depois de uma escolha, o centro pisca até o olhar voltar para ele.
-        $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode === 'gaze');
+        $('center').classList.toggle('wait', u.waitingCenter && settings.inputMode !== 'mouse');
         if (u.selected !== null) choose(u.selected);
       }
     }
@@ -877,9 +881,12 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     nextTarget();
   }
   async function startTest(): Promise<void> {
-    if (!settings.gazeModel) { $('camInfo').textContent = 'Calibre o olhar antes do teste.'; return; }
-    if (!(await ensureCamera())) return;
-    settings.inputMode = 'gaze';
+    // Com o Tobii o teste usa o cursor: não precisa de câmera nem da calibração do app.
+    if (settings.inputMode !== 'tobii') {
+      if (!settings.gazeModel) { $('camInfo').textContent = 'Calibre o olhar antes do teste.'; return; }
+      if (!(await ensureCamera())) return;
+      settings.inputMode = 'gaze';
+    }
     applyMode();
     closeSettings();
     test = { trial: 0, total: 20, hits: 0, target: -1, order: testOrder(), result: emptyTest() };
@@ -895,7 +902,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     const ok = hits >= 18;
     state = { ...state, lastSpoken: `Teste: ${hits} de ${total}.` };
     render();
-    status(ok ? 'Boa precisão para usar o olhar.' : 'Precisão baixa: recalibre ou use a varredura com piscada longa.');
+    status(ok ? 'Boa precisão para usar o olhar.' : settings.inputMode === 'tobii' ? 'Precisão baixa: refaça a calibração no programa da Tobii.' : 'Precisão baixa: recalibre ou use a varredura com piscada longa.');
   }
 
   // ---------- Modos ----------
@@ -904,13 +911,19 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     dwell.reset();
     dwell.dwellMs = settings.dwellMs;
     // No olhar, o botão primeiro só acende (tempo para ler), depois começa a encher.
-    dwell.readMs = settings.inputMode === 'gaze' ? 600 : 0;
+    dwell.readMs = settings.inputMode === 'gaze' || settings.inputMode === 'tobii' ? 600 : 0;
+    steady.reset();
+    $('gear').textContent = settings.inputMode === 'tobii' ? 'Ajustes (segure)' : 'Ajustes';
     blink.longMs = settings.blinkMs;
     setFocus(null, 0);
     if (settings.inputMode === 'scan') startScan();
     if (settings.inputMode === 'gaze') {
       if (!settings.gazeModel) status('Olhar não calibrado: em Ajustes, toque em Calibrar o olhar.');
       if (started) void ensureCamera();
+    }
+    if (settings.inputMode === 'tobii') {
+      if (camera?.running) stopCamera();
+      status('');
     }
   }
 
@@ -938,26 +951,63 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
     // Trocou para um perfil (com ou sem óculos) ainda sem calibração: calibra agora.
     if (started && settings.inputMode === 'gaze' && !settings.gazeModel && !calibrating) void calibrate();
   }
-  $('gear').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
-  $('gear').addEventListener('pointerdown', (e) => e.stopPropagation());
+  // Com o Tobii, o auto clique pode cair no botão Ajustes enquanto a pessoa descansa o olhar no
+  // centro. Por isso, nesse modo, só abre segurando o botão do mouse (ou com a tecla A).
+  let gearHold: number | undefined;
+  $('gear').addEventListener('click', (e) => { e.stopPropagation(); if (settings.inputMode !== 'tobii') openSettings(); });
+  $('gear').addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    clearTimeout(gearHold);
+    if (settings.inputMode === 'tobii') gearHold = window.setTimeout(openSettings, 800);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => $('gear').addEventListener(t, () => clearTimeout(gearHold)));
   $('closeSet').addEventListener('click', closeSettings);
   // ---------- Notebook: textos, cursor, teclado do cuidador ----------
+  const NOTEBOOK_TIP = 'O cuidador deixa o notebook de frente para o rosto e clica em Começar. Na primeira vez, o app calibra o olhar sozinho.';
   if (!isMobile()) {
-    $('startTip').textContent = 'O cuidador deixa o notebook de frente para o rosto e clica em Começar. Na primeira vez, o app calibra o olhar sozinho.';
     $('calTip').textContent = 'Notebook firme, tela de frente para o rosto, a uns 50 a 70 cm. A câmera deve ficar na altura dos olhos: se ficar bem acima, as pálpebras escondem os olhos quando ela olha para baixo (apoie o notebook em livros ou num suporte). Luz de frente, nunca uma janela atrás da pessoa. Ela só precisa olhar para o ponto amarelo.';
   }
+  // Quem lê o olhar: a webcam ou o Tobii. Só no computador; é o mesmo ajuste de Avançado, à mão.
+  const modeRadio = (v: string) => document.querySelector<HTMLInputElement>(`input[name=mode][value=${v}]`)!;
+  function syncReader(): void {
+    const mode = document.querySelector<HTMLInputElement>('input[name=mode]:checked')?.value;
+    document.querySelectorAll<HTMLInputElement>('input[name=reader]').forEach((r) => { r.checked = r.value === mode; });
+    document.querySelectorAll<HTMLElement>('.camOnly').forEach((el) => { el.hidden = mode === 'tobii'; });
+    $('tobiiHelp').hidden = mode !== 'tobii';
+  }
+  function syncStart(): void {
+    const tobii = settings.inputMode === 'tobii';
+    $('readerBtn').textContent = tobii ? 'Usar a webcam em vez do Tobii' : 'Usar com o Tobii';
+    if (tobii) $('startTip').textContent = 'Usando o Tobii: ligue o Mouse Emulation no programa da Tobii, confira se o cursor segue o olhar e clique em Começar.';
+    else if (!isMobile()) $('startTip').textContent = NOTEBOOK_TIP;
+  }
+  document.querySelectorAll<HTMLInputElement>('input[name=reader]').forEach((r) => r.addEventListener('change', () => {
+    modeRadio(r.value).checked = true;
+    syncReader();
+  }));
+  document.querySelectorAll<HTMLInputElement>('input[name=mode]').forEach((r) => r.addEventListener('change', syncReader));
+  $('readerBtn').hidden = isMobile();
+  $('readerBox').hidden = isMobile();
+  $('readerBtn').addEventListener('click', () => {
+    settings.inputMode = settings.inputMode === 'tobii' ? 'gaze' : 'tobii';
+    saveSettings(store, settings);
+    applyMode();
+    syncStart();
+  });
+  syncStart();
   // O cursor do mouse some quando ninguém mexe nele (no modo olhar ele só atrapalha a vista).
   let cursorTimer: number | undefined;
   window.addEventListener('mousemove', () => {
     document.body.classList.remove('nocursor');
     clearTimeout(cursorTimer);
     cursorTimer = window.setTimeout(() => {
-      if (started && settings.inputMode !== 'mouse' && !isOverlayOpen()) document.body.classList.add('nocursor');
+      if (started && settings.inputMode !== 'mouse' && settings.inputMode !== 'tobii' && !isOverlayOpen()) document.body.classList.add('nocursor');
     }, 2500);
   });
   // Esc fecha os Ajustes; R recentra (atalhos do cuidador no teclado).
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && $('settings').classList.contains('show')) closeSettings();
+    else if ((e.key === 'a' || e.key === 'A') && settings.inputMode === 'tobii' && started && !isOverlayOpen()) openSettings();
     else if ((e.key === 'r' || e.key === 'R') && !isOverlayOpen() && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
       anchorWanted = true;
     }
@@ -978,6 +1028,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   function fillForm(): void {
     const f = $<HTMLFormElement>('setForm');
     (f.querySelector(`input[name=mode][value=${settings.inputMode}]`) as HTMLInputElement).checked = true;
+    syncReader();
     $<HTMLInputElement>('blinkSelect').checked = settings.blinkSelect;
     document.querySelectorAll<HTMLInputElement>('input[name=layout]').forEach((r) => { r.checked = r.value === settings.layout; });
     document.querySelectorAll<HTMLInputElement>('input[name=confirm]').forEach((r) => { r.checked = r.value === settings.confirm; });
@@ -1102,6 +1153,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   function precisionReport(): string[] {
     const m = settings.gazeModel;
     const lines: string[] = [];
+    if (settings.inputMode === 'tobii') lines.push('Olhar lido pelo Tobii (cursor do Windows).');
     lines.push(`Aparelho: ${deviceName()}. Perfil: ${settings.glasses ? 'com' : 'sem'} óculos, ${settings.landscape ? 'deitado' : 'em pé'}; escolha: ${settings.confirm === 'blink' ? 'olhar e piscar' : 'só olhar'}; tela: ${settings.layout === 'duo' ? 'esquerda e direita' : 'quatro cantos'}.`);
     if (m?.summary) lines.push(`Calibração (acerto por canto): ${['sup. esq.', 'sup. dir.', 'inf. esq.', 'inf. dir.', 'centro'].map((n, k) => `${n} ${m.summary![k]}%`).join(', ')}.`);
     else lines.push(m ? 'Calibração sem resumo (feita numa versão anterior).' : 'Sem calibração neste perfil.');
@@ -1212,7 +1264,7 @@ import { TestResult, confusionLines, emptyTest, emptyUsage, loadTest, loadUsage,
   $('testBtn').addEventListener('click', () => { readForm(); void startTest(); });
   $('resetBtn').addEventListener('click', () => {
     settings = normalize({
-      ...DEFAULT_SETTINGS, glasses: settings.glasses, gazeModels: settings.gazeModels, landscape: settings.landscape,
+      ...DEFAULT_SETTINGS, inputMode: settings.inputMode === 'tobii' ? 'tobii' : DEFAULT_SETTINGS.inputMode, glasses: settings.glasses, gazeModels: settings.gazeModels, landscape: settings.landscape,
       aiKey: settings.aiKey, aiModel: settings.aiModel, elKey: settings.elKey, elVoice: settings.elVoice, elModel: settings.elModel,
     });
     fillForm();

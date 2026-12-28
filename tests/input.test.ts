@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DwellTimer } from '../src/dwell';
+import { DwellTimer, SteadyTarget } from '../src/dwell';
 import { ScanCycler } from '../src/scan';
 import { DEFAULT_SETTINGS, loadSettings, normalize, saveSettings } from '../src/settings';
 
@@ -49,6 +49,28 @@ describe('seleção por tempo', () => {
     d.update(null, 2100);
     d.update(0, 2200);
     expect(d.update(0, 3200).selected).toBe(0);
+  });
+});
+
+describe('alvo firme (Tobii)', () => {
+  it('um salto curto para fora não tira o alvo, nem conta como volta ao centro', () => {
+    const s = new SteadyTarget(200);
+    s.update(1, 0);
+    expect(s.update(1, 200)).toBe(1);
+    expect(s.update(null, 300)).toBe(1);
+    expect(s.update(1, 400)).toBe(1);
+    expect(s.update(null, 500)).toBe(1);
+    expect(s.update(null, 700)).toBeNull();
+  });
+  it('troca de botão só depois de o olhar ficar no novo', () => {
+    const s = new SteadyTarget(200);
+    s.update(0, 0); s.update(0, 200);
+    expect(s.update(1, 250)).toBe(0);
+    expect(s.update(2, 400)).toBe(0);
+    expect(s.update(2, 600)).toBe(2);
+  });
+  it('o modo fica guardado', () => {
+    expect(normalize({ inputMode: 'tobii' }).inputMode).toBe('tobii');
   });
 });
 

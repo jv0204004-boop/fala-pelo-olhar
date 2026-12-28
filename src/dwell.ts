@@ -40,6 +40,11 @@ export class DwellTimer {
     return { focus: target, progress, selected: null, waitingCenter: false };
   }
 
+  /** true depois de uma escolha, até o olhar voltar ao centro. */
+  get waiting(): boolean {
+    return this.locked;
+  }
+
   /** Uma escolha foi feita por outro meio: espera o olhar voltar ao centro. */
   consume(): void {
     this.locked = true;
@@ -49,5 +54,36 @@ export class DwellTimer {
   reset(): void {
     this.target = null;
     this.locked = false;
+  }
+}
+
+/**
+ * Segura o alvo quando o cursor escapa por um instante. O olhar treme mais que a mão:
+ * um salto curto para fora do botão não pode zerar o preenchimento, e um salto curto
+ * para o centro não pode contar como volta ao centro.
+ */
+export class SteadyTarget {
+  private current: number | null = null;
+  private candidate: number | null = null;
+  private since = 0;
+
+  constructor(public holdMs = 200) {}
+
+  update(raw: number | null, now: number): number | null {
+    if (raw === this.current) {
+      this.candidate = raw;
+      return this.current;
+    }
+    if (raw !== this.candidate) {
+      this.candidate = raw;
+      this.since = now;
+    }
+    if (now - this.since >= this.holdMs) this.current = raw;
+    return this.current;
+  }
+
+  reset(): void {
+    this.current = null;
+    this.candidate = null;
   }
 }
